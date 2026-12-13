@@ -272,6 +272,13 @@ arcmagickian train --niche research --data sum.jsonl --workspace .\ws --epochs 2
 
 `--neural` freezes the encoder and trains a linear head on the mean-pooled vector. `--lora` also trains rank-4 adapters on the last layer's query and value. The head and adapters are saved to `.arcmagickian/checkpoints/minilm.json` with an atomic replace. `--resume` continues from the saved epoch and replays the JSONL, so an interrupted epoch is repeated rather than half-applied. The four-weight ranker is unchanged when you omit `--neural`. A page of sentences encodes once per sentence, so on the N4020 leave this for a small JSONL.
 
+```bat
+arcmagickian feedback --workspace .\ws --good --text "Cats sleep. Cats hunt." --reply "Cats hunt."
+arcmagickian feedback --workspace .\ws --bad --text "Cats sleep. Cats hunt." --reply "A short note."
+```
+
+Each mark is appended to `.arcmagickian/feedback/feedback.jsonl` by writing a temporary file and replacing the old one. The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
+
 JSONL fields:
 
 ```json
