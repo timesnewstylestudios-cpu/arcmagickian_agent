@@ -355,7 +355,18 @@ arcmagickian rollback --workspace .\ws --list
 arcmagickian rollback --workspace .\ws --previous
 ```
 
-The window has a Rollback button for the same restore. The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
+The window has a Rollback button for the same restore.
+
+## Jobs
+
+Jobs are saved in `.arcmagickian/jobs.json` and survive a restart. `jobs run` executes each enabled job once and exits, so a 2-core PC is not left with a polling thread. Point Task Scheduler at that command for a real interval. `watch_folder` sorts or extracts files it has not seen. `watch_url` and `rescrape` use the existing scraper, including `robots.txt` and the host interval. A URL job does nothing when the page hash is unchanged.
+
+```bat
+arcmagickian jobs add --workspace .\ws --id inbox --kind watch_folder --path notes
+arcmagickian jobs run --workspace .\ws
+```
+
+The window's Run jobs button is the same tick. The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
 
 JSONL fields:
 
