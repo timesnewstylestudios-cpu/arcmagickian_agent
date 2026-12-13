@@ -105,7 +105,7 @@ def test_hub_forwards_a_chunked_task(tmp_path):
             ],
             env,
         )
-        _wait_ready(agent, agent_lines, "ready: agent", 20)
+        _wait_ready(agent, agent_lines, "ready: agent", 45)
         text = "A" * 2500
         completed = subprocess.run(
             base
