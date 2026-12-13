@@ -141,8 +141,10 @@ def _parser() -> ArcParser:
         '  arcmagickian file save --workspace ./ws --path notes/a.txt --text "hello" --dry-run'
     )
     from arcmagickian.mesh.cli import register_mesh
+    from arcmagickian.train.cli import register_train
 
     register_mesh(sub)
+    register_train(sub)
     return parser
 
 

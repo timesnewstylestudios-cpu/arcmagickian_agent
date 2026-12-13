@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "niche": "extractor",
+  "epoch": 3,
+  "step": 6,
+  "state": {
+    "cues": {
+      "email": {
+        "contact": 3
+      },
+      "money": {
+        "total": 3
+      }
+    }
+  }
+}

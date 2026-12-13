@@ -26,7 +26,7 @@ class AgentConfig(BaseModel):
     listen: str | None = None
     backend: BackendName = "auto"
     user_agent: str = Field(
-        default="arcmagickian/0.3 (local research agent)",
+        default="arcmagickian/0.4 (local research agent)",
         min_length=1,
         max_length=200,
     )

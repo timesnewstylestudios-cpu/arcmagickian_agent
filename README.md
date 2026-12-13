@@ -221,6 +221,32 @@ Start `review1` with `--role code_review`. The reply's `suggestions` list is the
 
 A new tool is a Pydantic request model with `extra="forbid"`, a `Workspace`-only implementation, a `ToolName`, and a branch in `execute_tool`. Give the CLI subcommand an example in `--help`.
 
+## Training
+
+Fine-tuning stays on this machine. The models are counts and a four-weight sentence ranker, not a transformer, because a transformer runtime is what crashes on the N4020. Bundled seeds in `src/arcmagickian/data/seeds/` are the starting point. Your fine-tune is written to `.arcmagickian/checkpoints/` inside the workspace. Nothing is downloaded until you run `download-weights`.
+
+JSONL fields:
+
+```json
+{"text": "def ready(): return 1", "label": "code"}
+{"text": "Cats sleep. Cats hunt.", "summary": "Cats hunt."}
+{"text": "Contact ada@example.com", "fields": {"email": ["ada@example.com"]}}
+{"code": "for i in range(len(xs)):\n    pass\n", "labels": ["range_len"]}
+```
+
+Niches are `sorter`, `research`, `extractor`, and `code_review`. Samples live in `src/arcmagickian/data/corpus/`.
+
+```bat
+arcmagickian train --niche sorter --data train.jsonl --workspace .\ws --epochs 3
+arcmagickian train --niche sorter --data train.jsonl --workspace .\ws --epochs 5 --resume
+arcmagickian eval --niche sorter --data dev.jsonl --workspace .\ws
+arcmagickian download-weights --workspace .\ws --niche sorter --from-file weights.json
+```
+
+`--resume` continues until `--epochs` and does nothing if that epoch was already saved. `--from-scratch` ignores the seed. `--dry-run` on `download-weights` validates the file and does not write it. Running `download-weights` again with the same checkpoint reports `status: present`.
+
+The sorter and the sentence ranker use a saved checkpoint when one is installed. Image and archive extensions still win over the sorter model. Code review still runs the AST pass; a checkpoint can only add a suggestion.
+
 ## Tests and CI
 
 ```bash
