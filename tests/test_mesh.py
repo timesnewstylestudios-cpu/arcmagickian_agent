@@ -7,6 +7,10 @@ import threading
 import time
 
 from arcmagickian.cli import main
+from arcmagickian.mesh.codec import encode_frames
+from arcmagickian.mesh.node import Endpoint, MeshNode
+from arcmagickian.models import AgentRole, AnnounceBody, WireMessage, dump_wire
+from arcmagickian.workspace import Workspace
 
 
 def _free_port() -> int:
@@ -73,6 +77,34 @@ def test_run_help_has_an_example(capsys):
     assert "127.0.0.1:4242" in capsys.readouterr().out
 
 
+def test_link_hello_registers_the_specialist(tmp_path):
+    node = MeshNode(
+        Workspace(tmp_path / "ws"),
+        name="hub",
+        role=AgentRole.coordinator,
+        endpoint=Endpoint(listen=("127.0.0.1", 4242)),
+    )
+    message = WireMessage(
+        msg_id="hello1",
+        sender="research1",
+        recipient="hub",
+        kind="announce",
+        announce=AnnounceBody(name="research1", role=AgentRole.research),
+    )
+
+    class Ident:
+        hash = bytes.fromhex("ab" * 32)
+
+    class Link:
+        def get_remote_identity(self):
+            return Ident()
+
+    frame = encode_frames(dump_wire(message))[0]
+    node._on_packet(frame, None, source=Link())
+    peers = {peer.name: peer.role for peer in node.peers()}
+    assert peers["research1"] is AgentRole.research
+
+
 def test_hub_forwards_a_chunked_task(tmp_path):
     errors: list[str] = []
     for attempt in range(3):
@@ -123,6 +155,7 @@ def _exchange_chunked_task(tmp_path):
             env,
         )
         _wait_ready(agent, agent_lines, "ready: agent", 45)
+        _wait_ready(node, node_lines, "heard: research1", 25)
         text = "A" * 2500
         completed = subprocess.run(
             base
@@ -144,7 +177,7 @@ def _exchange_chunked_task(tmp_path):
                 "--text",
                 text,
                 "--timeout",
-                "20",
+                "30",
                 "--announce-interval",
                 "1.5",
             ],

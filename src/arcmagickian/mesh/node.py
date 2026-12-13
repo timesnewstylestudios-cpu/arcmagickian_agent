@@ -174,7 +174,8 @@ class MeshNode:
             msg_id=hashlib.sha256(f"hello-{self.name}".encode("utf-8")).hexdigest()[:16],
             sender=self.name,
             recipient="hub",
-            kind="ping",
+            kind="announce",
+            announce=AnnounceBody(name=self.name, role=self.role),
         )
         return self._send_on(self._hub_link, hello)
 
@@ -420,6 +421,11 @@ class MeshNode:
         if source is not None and message.sender:
             with self._lock:
                 self._links_by_sender[message.sender] = source
+        if message.announce is not None and message.announce.name == message.sender:
+            identity = source.get_remote_identity() if source is not None and hasattr(source, "get_remote_identity") else None
+            raw = getattr(identity, "hash", None) if identity is not None else None
+            digest = bytes(raw) if isinstance(raw, (bytes, bytearray)) and len(raw) == 32 else bytes(32)
+            self._remember_announce(digest, message.announce.pack())
         self._inbox.put(message)
 
     def _remember_announce(self, destination_hash, app_data) -> None:
