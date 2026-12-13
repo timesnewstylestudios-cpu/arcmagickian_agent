@@ -107,19 +107,19 @@ def save_tune(workspace: Workspace, tune: MiniLMTune) -> None:
     partial.replace(path)
 
 
-def rank_sentences(model: MiniLM, text: str, tune: MiniLMTune | None, *, max_sentences: int = 3) -> str:
+def rank_sentences(model: MiniLM, text: str, tune: MiniLMTune | None, *, max_sentences: int = 3, workspace=None) -> str:
     sentences = split_sentences(text)
     if len(sentences) <= max_sentences or tune is None:
         if tune is None:
-            return model.rank_sentences(text, max_sentences=max_sentences)
+            return model.rank_sentences(text, max_sentences=max_sentences, workspace=workspace)
         return " ".join(sentences)
     if tune.hidden != model.config.hidden_size:
-        return model.rank_sentences(text, max_sentences=max_sentences)
+        return model.rank_sentences(text, max_sentences=max_sentences, workspace=workspace)
     head = np.asarray(tune.head, dtype=np.float32)
     lora = _lora_arg(tune)
     scores = []
     for sentence in sentences:
-        pooled = _pooled(model, sentence, lora)
+        pooled = _pooled(model, sentence, lora, workspace=workspace)
         scores.append(float(pooled @ head + np.float32(tune.bias)))
     chosen = sorted(range(len(sentences)), key=lambda index: scores[index], reverse=True)[:max_sentences]
     chosen.sort()
@@ -344,7 +344,11 @@ def _imported_erf(values: np.ndarray) -> np.ndarray:
     return _erf(values)
 
 
-def _pooled(model: MiniLM, text: str, lora) -> np.ndarray:
+def _pooled(model: MiniLM, text: str, lora, workspace=None) -> np.ndarray:
+    if workspace is not None and lora is None:
+        from arcmagickian.nn.embed_cache import cached_embed
+
+        return cached_embed(workspace, model, text)
     ids, mask = model.tokenizer.encode(text, max_length=model.config.max_seq)
     _hidden, pooled = model.forward(np.asarray(ids), np.asarray(mask, dtype=np.float32), lora=lora)
     return pooled

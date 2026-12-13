@@ -339,6 +339,8 @@ set ARCMAGICKIAN_ENCODER=teacher
 
 `distill` trains a 2-layer hidden-128 student on the teacher's embeddings, using workspace `.txt` files and the bundled research corpus. The report at `.arcmagickian/weights/minilm-student/report.json` records parameter counts, cosine to the teacher before and after training, and the measured speed-up on that PC. The student is the default encoder when that folder exists. `ARCMAGICKIAN_ENCODER=teacher` keeps the 6-layer model. The student does about 30 times fewer multiply-adds. On the N4020 expect several times faster per sentence; the exact ratio is in the report, and small matrices do not hit the full operation-count ratio. Cosine to the teacher is the quality number. It will not match the teacher.
 
+Sentence embeddings are cached under `.arcmagickian/cache/embeddings/<model-id>/`, keyed by the SHA-256 of the text. A changed model id (width, depth, vocab, or the first embedding row) is a different directory, so a fine-tune does not reuse stale vectors. The cache keeps at most 256 files and 8 MB, dropping the least recently used files.
+
 `--neural` freezes the encoder and trains a linear head on the mean-pooled vector. `--lora` also trains rank-4 adapters on the last layer's query and value. The head and adapters are saved to `.arcmagickian/checkpoints/minilm.json` with an atomic replace. `--resume` continues from the saved epoch and replays the JSONL, so an interrupted epoch is repeated rather than half-applied. The four-weight ranker is unchanged when you omit `--neural`. A page of sentences encodes once per sentence, so on the N4020 leave this for a small JSONL.
 
 ```bat
