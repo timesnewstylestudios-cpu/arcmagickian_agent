@@ -23,6 +23,7 @@ import RNS
 from arcmagickian.errors import MeshError, ValidationFailure
 from arcmagickian.mesh.codec import Reassembler, addressed_locally, encode_frames
 from arcmagickian.mesh.config import render_config, write_config
+from arcmagickian.mesh.trust import TrustList, load_trust
 from arcmagickian.models import (
     AgentRole,
     AnnounceBody,
@@ -80,6 +81,9 @@ class MeshNode:
         announce_interval: float = 8.0,
         prefer_link: bool = False,
         hub_hash: str | None = None,
+        rnode_port: str | None = None,
+        rnode_enabled: bool = False,
+        rnode_frequency: int = 915000000,
     ) -> None:
         if not name:
             raise MeshError("node name is required")
@@ -91,6 +95,9 @@ class MeshNode:
         self.announce_interval = announce_interval
         self.prefer_link = prefer_link
         self.hub_hash = (hub_hash or "").strip().lower()
+        self.rnode_port = rnode_port
+        self.rnode_enabled = rnode_enabled
+        self.rnode_frequency = rnode_frequency
         self._inbox: queue.Queue[WireMessage] = queue.Queue()
         self._forward: list[WireMessage] = []
         self._peers: dict[str, Peer] = {}
@@ -116,6 +123,9 @@ class MeshNode:
             transport=self.endpoint.is_hub,
             listen=self.endpoint.listen,
             hub=self.endpoint.hub,
+            rnode_port=self.rnode_port,
+            rnode_enabled=self.rnode_enabled,
+            rnode_frequency=self.rnode_frequency,
         )
         write_config(config_dir, body)
         RNS.Reticulum(configdir=str(config_dir), loglevel=RNS.LOG_ERROR)
@@ -408,10 +418,20 @@ class MeshNode:
         self._hub_link = link
 
     def _on_link(self, link) -> None:
+        if not self._remote_allowed(link, missing_ok=True):
+            teardown = getattr(link, "teardown", None)
+            if teardown is not None:
+                teardown()
+            print("link: rejected", flush=True)
+            return
         link.set_packet_callback(lambda data, packet, current=link: self._on_packet(data, packet, source=current))
         print("link: accepted", flush=True)
 
     def _on_packet(self, data, packet, source=None) -> None:
+        if source is not None and not self._remote_allowed(source, missing_ok=False):
+            return
+        if source is None and self._trust().enabled:
+            return
         if not isinstance(data, (bytes, bytearray)):
             return
         if source is None:
@@ -449,6 +469,9 @@ class MeshNode:
             return
         if not isinstance(destination_hash, (bytes, bytearray)):
             return
+        trust = self._trust()
+        if trust.enabled and bytes(destination_hash).hex() not in trust.identities:
+            return
         peer = Peer(
             name=body.name,
             role=body.role,
@@ -464,6 +487,24 @@ class MeshNode:
             or previous.destination_hash != peer.destination_hash
         ):
             print(f"heard: {peer.name} role={peer.role.value}", flush=True)
+
+    def _trust(self) -> TrustList:
+        try:
+            return load_trust(self.workspace)
+        except ValidationFailure:
+            return TrustList(enabled=True, identities=[])
+
+    def _remote_allowed(self, link, *, missing_ok: bool) -> bool:
+        trust = self._trust()
+        if not trust.enabled:
+            return True
+        identity = link.get_remote_identity() if hasattr(link, "get_remote_identity") else None
+        if identity is None:
+            return missing_ok
+        raw = getattr(identity, "hash", None)
+        if not isinstance(raw, (bytes, bytearray)):
+            return False
+        return raw.hex() in trust.identities
 
     def _load_identity(self):
         path = self.workspace.private_path("identity", f"{self.name}.identity")
