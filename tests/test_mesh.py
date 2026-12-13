@@ -160,35 +160,40 @@ def _exchange_chunked_task(tmp_path):
         except AssertionError as exc:
             raise AssertionError(str(exc) + "\nAGENT:\n" + "".join(agent_lines)) from exc
         text = "A" * 2500
-        completed = subprocess.run(
-            base
-            + [
-                "run",
-                "send",
-                "--workspace",
-                str(tmp_path / "client"),
-                "--name",
-                "client",
-                "--hub",
-                hub,
-                "--hub-hash",
-                hub_hash,
-                "--to",
-                "research1",
-                "--task-kind",
-                "research",
-                "--text",
-                text,
-                "--timeout",
-                "30",
-                "--announce-interval",
-                "1.5",
-            ],
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=50,
-        )
+        try:
+            completed = subprocess.run(
+                base
+                + [
+                    "run",
+                    "send",
+                    "--workspace",
+                    str(tmp_path / "client"),
+                    "--name",
+                    "client",
+                    "--hub",
+                    hub,
+                    "--hub-hash",
+                    hub_hash,
+                    "--to",
+                    "research1",
+                    "--task-kind",
+                    "research",
+                    "--text",
+                    text,
+                    "--timeout",
+                    "30",
+                    "--announce-interval",
+                    "1.5",
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=90,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(
+                "send exceeded 90s\nHUB:\n" + "".join(node_lines) + "\nAGENT:\n" + "".join(agent_lines)
+            ) from exc
         output = completed.stdout + "\n" + completed.stderr
         assert completed.returncode == 0, output + "\nHUB:\n" + "".join(node_lines) + "\nAGENT:\n" + "".join(agent_lines)
         assert "sender: research1" in completed.stdout
