@@ -1,0 +1,8 @@
+{"text": "def build(item): return item", "label": "code"}
+{"text": "class Parser: import os", "label": "code"}
+{"text": "function return const value", "label": "code"}
+{"text": "invoice total due from the customer", "label": "document"}
+{"text": "chapter minutes of the meeting", "label": "document"}
+{"text": "dear summary of the abstract", "label": "document"}
+{"text": "column schema record csv json", "label": "data"}
+{"text": "id name value record schema", "label": "data"}

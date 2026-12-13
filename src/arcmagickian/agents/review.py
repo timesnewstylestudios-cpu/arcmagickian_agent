@@ -78,6 +78,7 @@ def review_task(workspace: Workspace, task: TaskSpec, *, agent: str) -> TaskResu
             error="code review needs --text or --path. Example: --task-kind code_review --text \"def f():\\n    pass\"",
         )
     suggestions = review_source(source, filename=label)
+    _append_trained(workspace, source, suggestions)
     failed = any(item.startswith("does not parse:") for item in suggestions)
     summary = (
         f"{len(suggestions)} suggestion(s) for {label}"
@@ -92,6 +93,32 @@ def review_task(workspace: Workspace, task: TaskSpec, *, agent: str) -> TaskResu
         suggestions=suggestions,
         data={"path": task.path, "count": len(suggestions)},
     )
+
+
+_TRAINED = {
+    "nested_loop": "nested loop",
+    "loop_concat": "+=",
+    "range_len": "range(len",
+    "bare_except": "bare except",
+    "swallow": "swallows",
+    "unused_import": "unused import",
+    "long_function": "lines",
+}
+
+
+def _append_trained(workspace: Workspace, source: str, suggestions: list[str]) -> None:
+    from arcmagickian.textutil import tokenize
+    from arcmagickian.train.checkpoint import load_effective
+    from arcmagickian.train.models import BagModel
+
+    checkpoint = load_effective(workspace, "code_review")
+    if checkpoint is None:
+        return
+    model = BagModel.from_checkpoint(checkpoint)
+    label = model.predict(tokenize(source))
+    phrase = _TRAINED.get(label or "")
+    if phrase and not any(phrase in item for item in suggestions):
+        suggestions.append(f"trained model also suggests {phrase}")
 
 
 def _has_nested_loop(loop: ast.AST) -> bool:

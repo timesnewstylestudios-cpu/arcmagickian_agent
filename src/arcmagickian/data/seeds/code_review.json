@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "niche": "code_review",
+  "epoch": 4,
+  "step": 16,
+  "state": {
+    "labels": [
+      "nested_loop",
+      "range_len",
+      "bare_except",
+      "loop_concat"
+    ],
+    "vocab": {
+      "for": 0,
+      "i": 1,
+      "in": 2,
+      "range": 3,
+      "len": 4,
+      "items": 5,
+      "j": 6,
+      "pass": 7,
+      "try": 8,
+      "risky": 9,
+      "except": 10,
+      "def": 11,
+      "build": 12,
+      "text": 13,
+      "item": 14,
+      "return": 15
+    },
+    "counts": {
+      "nested_loop": {
+        "0": 4,
+        "1": 4,
+        "2": 4,
+        "3": 4,
+        "4": 4,
+        "5": 4,
+        "6": 4,
+        "7": 4
+      },
+      "range_len": {
+        "0": 4,
+        "1": 4,
+        "2": 4,
+        "3": 4,
+        "4": 4,
+        "5": 4,
+        "6": 4,
+        "7": 4
+      },
+      "bare_except": {
+        "8": 4,
+        "9": 4,
+        "10": 4,
+        "7": 4
+      },
+      "loop_concat": {
+        "11": 4,
+        "12": 4,
+        "5": 4,
+        "13": 4,
+        "0": 4,
+        "14": 4,
+        "2": 4,
+        "15": 4
+      }
+    },
+    "token_total": {
+      "nested_loop": 32,
+      "range_len": 32,
+      "bare_except": 16,
+      "loop_concat": 32
+    },
+    "docs": {
+      "nested_loop": 4,
+      "range_len": 4,
+      "bare_except": 4,
+      "loop_concat": 4
+    }
+  }
+}

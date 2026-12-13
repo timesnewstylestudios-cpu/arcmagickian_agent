@@ -9,8 +9,10 @@ from arcmagickian.agents.review import review_task
 from arcmagickian.errors import SandboxError, ToolError
 from arcmagickian.models import ROLE_FOR_KIND, TaskResult, TaskSpec
 from arcmagickian.nlp.classify import classify_name
-from arcmagickian.nlp.extract import extract_fields
 from arcmagickian.nlp.summarize import summarize
+from arcmagickian.textutil import tokenize
+from arcmagickian.train.checkpoint import load_effective
+from arcmagickian.train.models import BagModel, CueModel, SummaryModel, merge_extraction
 from arcmagickian.workspace import Workspace
 
 _POOL_AT = 8
@@ -55,7 +57,11 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
             agent=agent,
             error='research needs --text, --path, or a url. Example: --task-kind research --text "Sentence one. Sentence two."',
         )
-    summary = summarize(text)
+    learned = load_effective(workspace, "research")
+    if learned is not None:
+        summary = SummaryModel.from_checkpoint(learned).summarize(text)
+    else:
+        summary = summarize(text)
     saved = workspace.write_text(f"notes/{task.id}.txt", summary + "\n", overwrite=True)
     return TaskResult(
         id=task.id,
@@ -78,7 +84,9 @@ def _extract(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
             agent=agent,
             error="extract needs --text or --path",
         )
-    found = extract_fields(text, task.fields or None)
+    learned = load_effective(workspace, "extractor")
+    cue_model = CueModel.from_checkpoint(learned) if learned is not None else None
+    found = merge_extraction(text, cue_model, task.fields or None)
     bits = [f"{name}={len(values)}" for name, values in found.items()]
     return TaskResult(
         id=task.id,
@@ -99,7 +107,7 @@ def _sort(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
         except SandboxError:
             continue
         rows.append({"path": relative, "sample": sample})
-    categories = _categories(rows)
+    categories = _categories(rows, workspace)
     moved = 0
     report = []
     for row, category in zip(rows, categories):
@@ -136,9 +144,22 @@ def _read_all(workspace: Workspace, relative: str) -> bytes:
     return data
 
 
-def _categories(rows: list[dict[str, str]]) -> list[str]:
-    if len(rows) < _POOL_AT:
-        return [classify_name(row["path"], row["sample"]) for row in rows]
+def _categories(rows: list[dict[str, str]], workspace: Workspace | None = None) -> list[str]:
+    learned = load_effective(workspace, "sorter") if workspace is not None else None
+    model = BagModel.from_checkpoint(learned) if learned is not None and learned.niche == "sorter" else None
+
+    def one(row: dict[str, str]) -> str:
+        by_name = classify_name(row["path"], "")
+        if by_name in {"image", "archive"}:
+            return by_name
+        if model is not None and model.labels:
+            predicted = model.predict(tokenize(row["sample"]))
+            if predicted:
+                return predicted
+        return classify_name(row["path"], row["sample"])
+
+    if len(rows) < _POOL_AT or model is not None:
+        return [one(row) for row in rows]
     try:
         with ProcessPoolExecutor(max_workers=2) as pool:
             return list(pool.map(_classify_row, rows))

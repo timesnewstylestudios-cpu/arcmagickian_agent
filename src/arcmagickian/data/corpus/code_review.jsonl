@@ -1,0 +1,3 @@
+{"code": "for i in range(len(items)):\n    for j in range(len(items)):\n        pass\n", "labels": ["nested_loop", "range_len"]}
+{"code": "try:\n    risky()\nexcept:\n    pass\n", "labels": ["bare_except"]}
+{"code": "def build(items):\n    text = ''\n    for item in items:\n        text += item\n    return text\n", "labels": ["loop_concat"]}

@@ -1,0 +1,2 @@
+{"text": "Contact ada@example.com about the invoice.", "fields": {"email": ["ada@example.com"]}}
+{"text": "Total: $12.50 is due.", "fields": {"money": ["$12.50"]}}
