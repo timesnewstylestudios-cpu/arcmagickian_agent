@@ -283,7 +283,7 @@ arcmagickian search --workspace .\ws --rebuild
 arcmagickian search --workspace .\ws --query "cats hunt"
 ```
 
-The index is BM25 and lives at `.arcmagickian/search/index.json`. Tokenising and the BM25 term use the optional Cython extension when that extension is built; otherwise the same formula runs in Python. Agents call the `workspace.search` tool with `{"query": "cats", "limit": 5}`. The index does not leave the workspace, and a file outside it cannot be added.
+The index is BM25 and lives at `.arcmagickian/search/index.json`. When a MiniLM encoder is installed, search fuses BM25 with embedding rank by reciprocal rank fusion. Without an encoder the tool stays BM25. Each agent also keeps long-term notes in `.arcmagickian/memory/<agent>.jsonl`. Research reads the overlapping notes before it summarises and every successful task appends its summary. The file keeps the latest 200 notes. Tokenising and the BM25 term use the optional Cython extension when that extension is built; otherwise the same formula runs in Python. Agents call the `workspace.search` tool with `{"query": "cats", "limit": 5}`. The index does not leave the workspace, and a file outside it cannot be added.
 
 ## Window
 

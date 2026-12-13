@@ -6,6 +6,8 @@ import argparse
 import json
 import math
 
+import numpy as np
+
 from arcmagickian.errors import SandboxError, ToolError
 from arcmagickian.read.documents import read_workspace_file
 from arcmagickian.textutil import _load_native, tokenize
@@ -123,7 +125,49 @@ def search(workspace: Workspace, query: str, *, limit: int = 5, rebuild: bool = 
         if score > 0:
             ranked.append({"path": document["path"], "score": score})
     ranked.sort(key=lambda item: item["score"], reverse=True)
-    return ranked[:limit]
+    lexical = ranked[: max(limit * 4, limit)]
+    dense = _embedding_hits(workspace, index, query, limit=max(limit * 4, limit))
+    if not dense:
+        return lexical[:limit]
+    return _fuse(lexical, dense, limit)
+
+
+def _embedding_hits(workspace: Workspace, index: dict, query: str, *, limit: int) -> list[dict]:
+    from arcmagickian.nn.runtime import load_active_encoder
+    from arcmagickian.nn.embed_cache import cached_embed
+    from arcmagickian.read.documents import read_workspace_file
+
+    found = load_active_encoder(workspace)
+    if found is None:
+        return []
+    model, _name = found
+    query_vector = cached_embed(workspace, model, query)
+    scored = []
+    for document in index["documents"]:
+        try:
+            text = read_workspace_file(workspace, document["path"])[:500]
+        except (OSError, ToolError, SandboxError):
+            continue
+        if not text.strip():
+            continue
+        vector = cached_embed(workspace, model, text)
+        denom = float(np.linalg.norm(query_vector) * np.linalg.norm(vector))
+        score = float(np.dot(query_vector, vector) / denom) if denom else 0.0
+        if score > 0:
+            scored.append({"path": document["path"], "score": score})
+    scored.sort(key=lambda item: item["score"], reverse=True)
+    return scored[:limit]
+
+
+def _fuse(lexical: list[dict], dense: list[dict], limit: int, *, k: int = 60) -> list[dict]:
+    scores: dict[str, float] = {}
+    for rank, hit in enumerate(lexical):
+        scores[hit["path"]] = scores.get(hit["path"], 0.0) + 1.0 / (k + rank + 1)
+    for rank, hit in enumerate(dense):
+        scores[hit["path"]] = scores.get(hit["path"], 0.0) + 1.0 / (k + rank + 1)
+    fused = [{"path": path, "score": score, "fused": True} for path, score in scores.items()]
+    fused.sort(key=lambda item: item["score"], reverse=True)
+    return fused[:limit]
 
 
 def _write(workspace: Workspace, index: dict) -> None:

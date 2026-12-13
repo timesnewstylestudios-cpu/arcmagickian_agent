@@ -23,16 +23,22 @@ def run_task(workspace: Workspace, task: TaskSpec, *, agent: str) -> TaskResult:
 
     try:
         if task.kind.value == "research":
-            return _research(workspace, task, agent)
-        if task.kind.value == "code_review":
-            return review_task(workspace, task, agent=agent)
-        if task.kind.value == "sort":
-            return _sort(workspace, task, agent)
-        if task.kind.value == "extract":
-            return _extract(workspace, task, agent)
+            result = _research(workspace, task, agent)
+        elif task.kind.value == "code_review":
+            result = review_task(workspace, task, agent=agent)
+        elif task.kind.value == "sort":
+            result = _sort(workspace, task, agent)
+        elif task.kind.value == "extract":
+            result = _extract(workspace, task, agent)
+        else:
+            result = TaskResult(id=task.id, ok=False, agent=agent, error=f"unsupported task kind {task.kind.value}")
     except (SandboxError, ToolError, OSError, ValueError) as exc:
         return TaskResult(id=task.id, ok=False, agent=agent, error=str(exc))
-    return TaskResult(id=task.id, ok=False, agent=agent, error=f"unsupported task kind {task.kind.value}")
+    if result.ok and result.summary:
+        from arcmagickian.memory import remember
+
+        remember(workspace, agent, task.text or task.path or "", result.summary)
+    return result
 
 
 def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
@@ -57,8 +63,12 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
             agent=agent,
             error='research needs --text, --path, or a url. Example: --task-kind research --text "Sentence one. Sentence two."',
         )
+    from arcmagickian.memory import recall
     from arcmagickian.nn.runtime import neural_summary
 
+    notes = recall(workspace, agent, text)
+    if notes:
+        text = "Earlier notes: " + " ".join(notes) + "\n" + text
     found = neural_summary(workspace, text)
     if found is not None:
         summary, summary_backend = found
@@ -84,6 +94,7 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
             "saved": saved,
             "role": ROLE_FOR_KIND[task.kind].value,
             "summary_backend": summary_backend,
+            "memory": notes,
         },
     )
 
