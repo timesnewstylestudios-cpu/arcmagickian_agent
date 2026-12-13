@@ -2,7 +2,7 @@
 
 Local specialist agents for a small CPU. They keep every file inside one workspace, validate every message with Pydantic, and are built to run on a machine that does not have AVX.
 
-This repository is the agent suite. The core is configuration models, a workspace jail, scrape and file tools, and a numeric backend that does not need AVX. Agents on one PC find each other through a Reticulum TCP hub on `127.0.0.1`. Four specialists answer tasks with extractive summaries, Python review suggestions, file categories, and regex field extraction. They work before any training. The hardware rules below already apply, so a Celeron N4020 can install this release without crashing on import.
+This repository is the agent suite. It has a workspace jail, scrape and file tools, PDF and DOCX reading, a BM25 index, a numeric backend that does not need AVX, and a NumPy MiniLM encoder you can install and fine-tune. Agents find each other through a Reticulum hub that listens on `127.0.0.1` unless you opt into a LAN address. Four specialists answer tasks before any weights are installed. A Tkinter window can start them, chat, run a pipeline, and mark a reply. The hardware rules below already apply, so a Celeron N4020 can install this release without crashing on import.
 
 ## Hardware
 
@@ -219,7 +219,7 @@ Wire messages are `WireMessage` JSON. `load_wire` rejects unknown fields, the wr
 
 | Role | Task kind | What it does before any training |
 | --- | --- | --- |
-| `research` | `research` | Extractive summary. Sentences that share the document's repeated words are kept, in original order. A URL is scraped first. The summary is saved under `notes/`. |
+| `research` | `research` | Extractive summary. With MiniLM weights installed, sentences are ranked by that encoder. Otherwise a four-weight ranker or term frequency is used. A URL is scraped first. The summary is saved under `notes/`. |
 | `code_review` | `code_review` | Parses Python with `ast` and suggests changes: nested loops, `+=` in a loop, `range(len(...))`, bare `except`, swallowed exceptions, unused imports, functions of 40 lines or more. It does not write the file. |
 | `sorter` | `sort` | Labels files `code`, `document`, `data`, `image`, `archive`, or `other` from the extension and a keyword sample. Writes `sort_report.json`. Moves files under `sorted/<category>/` only when the task has `apply` set. Eight or more files are classified on two processes. |
 | `extractor` | `extract` | Pulls emails, URLs, dates, money amounts, and markdown headings with regular expressions. |
@@ -283,7 +283,17 @@ arcmagickian search --workspace .\ws --rebuild
 arcmagickian search --workspace .\ws --query "cats hunt"
 ```
 
-The index is BM25 and lives at `.arcmagickian/search/index.json`. Tokenising uses the optional Cython extension when that extension is built; otherwise the same formula runs in Python. Agents call the `workspace.search` tool with `{"query": "cats", "limit": 5}`. The index does not leave the workspace, and a file outside it cannot be added.
+The index is BM25 and lives at `.arcmagickian/search/index.json`. Tokenising and the BM25 term use the optional Cython extension when that extension is built; otherwise the same formula runs in Python. Agents call the `workspace.search` tool with `{"query": "cats", "limit": 5}`. The index does not leave the workspace, and a file outside it cannot be added.
+
+## Window
+
+Tkinter ships with the python.org Windows installer, so the window adds no dependency.
+
+```bat
+arcmagickian gui --workspace .\ws
+```
+
+Start hub and Start research launch the loopback `run node` and `run agent` commands. Send runs the task in the window's process and shows the reply. Good and Bad append a feedback mark and replay it. Run pipeline reads a spec path and writes the report in the workspace. Closing the window stops the processes it started. Code review from the window still does not edit your files.
 
 ## How to add a niche
 
@@ -364,4 +374,4 @@ GitHub Actions runs three jobs: Linux, Linux with `ARCMAGICKIAN_FORCE_BACKEND=nu
 
 ## Licence
 
-This project is [CC0-1.0](LICENSE). Dependencies keep their own licences. Reticulum (`rns`), used by the mesh slice, is one of those dependencies.
+This project is [CC0-1.0](LICENSE). Dependencies keep their own licences. Reticulum (`rns`) is one of those dependencies. MiniLM weights, when you download them, are Apache-2.0.
