@@ -48,17 +48,17 @@ flowchart TD
   coord --> extract[Extractor]
 ```
 
-The CLI, Pydantic models, jail, tools, backend switch, Reticulum hub, and the four specialists are in place. Training from your own JSONL files is the next slice. Until then, every specialist uses the fast fallback below.
+The CLI, Pydantic models, jail, tools, backend switch, Reticulum hub, four specialists, JSONL training, and a NumPy MiniLM encoder are in place. Specialists keep working when no neural weights are installed: they fall back to the count models and the rules below.
 
 | Piece | Role |
 | --- | --- |
 | `Workspace` | Rejects absolute paths, `..`, and symlinks that leave the workspace |
 | `web.scrape` | Fetches http(s) only, obeys `robots.txt`, rate-limits per host, caches, saves into the workspace |
-| `file.read` / `file.save` | Text files inside the workspace. The code-review agent, when it arrives, will not use `file.save` on user code |
+| `file.read` / `file.save` | Text files inside the workspace. The code-review agent never uses `file.save` on user code |
 | `WireMessage` | Task, result, and announce payloads. Invalid JSON never becomes an object |
 | Numeric backends | Dot product, softmax, argmax, cosine. Same results in Python and NumPy |
 
-The `.arcmagickian` directory inside a workspace is reserved for caches and, later, checkpoints. User-facing tools cannot read or write it.
+The `.arcmagickian` directory inside a workspace is reserved for caches, checkpoints, and converted neural weights. User-facing tools cannot read or write it.
 
 ## Windows setup on the N4020
 
@@ -245,7 +245,17 @@ A new tool is a Pydantic request model with `extra="forbid"`, a `Workspace`-only
 
 ## Training
 
-Fine-tuning stays on this machine. The models are counts and a four-weight sentence ranker, not a transformer, because a transformer runtime is what crashes on the N4020. Bundled seeds in `src/arcmagickian/data/seeds/` are the starting point. Your fine-tune is written to `.arcmagickian/checkpoints/` inside the workspace. Nothing is downloaded until you run `download-weights`.
+Fine-tuning stays on this machine. Bundled seeds in `src/arcmagickian/data/seeds/` are the starting point for the count models and the four-weight sentence ranker. Your fine-tune is written to `.arcmagickian/checkpoints/` inside the workspace. Nothing is downloaded until you run `download-weights`.
+
+### Neural encoder
+
+When NumPy is the backend and a converted bundle sits at `.arcmagickian/weights/minilm/`, research ranks sentences with a MiniLM encoder instead of the four-weight ranker. The weights are `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0, revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`): 6 layers, hidden size 384, 12 heads, about 22.7 million parameters. The encoder we run drops the unused Bert pooler and is 22,565,376 parameters. There is no PyTorch import. A pure-Python safetensors reader and a pure-Python WordPiece tokenizer feed a NumPy forward pass.
+
+Weights are stored per-tensor symmetric int8 (about 23 MB on disk and in RAM). Each matmul dequantizes one matrix, the largest of which is about 2.4 MB, then drops it. A 64-token forward uses well under 50 MB of working memory. That is the default sequence cap so a 4 GB machine stays comfortable.
+
+A 64-token forward is about 0.7 billion floating-point operations. On the N4020 (1.1 GHz, two cores, no AVX) expect a few seconds per sentence, and on the order of a minute to rank a page of about 20 sentences. This is an operation-count estimate, not a stopwatch reading from that laptop. The pure-Python numeric backend skips the encoder and keeps the count ranker. A full T5-small abstractive model is about 60 million parameters and is not run; summaries stay extractive.
+
+Installing the real weights is a separate opt-in step. Until that bundle exists, research behaves as before.
 
 JSONL fields:
 

@@ -57,18 +57,30 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
             agent=agent,
             error='research needs --text, --path, or a url. Example: --task-kind research --text "Sentence one. Sentence two."',
         )
-    learned = load_effective(workspace, "research")
-    if learned is not None:
-        summary = SummaryModel.from_checkpoint(learned).summarize(text)
-    else:
-        summary = summarize(text)
+    from arcmagickian.nn.runtime import neural_summary
+
+    summary = neural_summary(workspace, text)
+    summary_backend = "minilm"
+    if summary is None:
+        learned = load_effective(workspace, "research")
+        if learned is not None:
+            summary = SummaryModel.from_checkpoint(learned).summarize(text)
+            summary_backend = "linear"
+        else:
+            summary = summarize(text)
+            summary_backend = "frequency"
     saved = workspace.write_text(f"notes/{task.id}.txt", summary + "\n", overwrite=True)
     return TaskResult(
         id=task.id,
         ok=True,
         agent=agent,
         summary=summary,
-        data={"source": source, "saved": saved, "role": ROLE_FOR_KIND[task.kind].value},
+        data={
+            "source": source,
+            "saved": saved,
+            "role": ROLE_FOR_KIND[task.kind].value,
+            "summary_backend": summary_backend,
+        },
     )
 
 
