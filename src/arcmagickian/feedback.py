@@ -72,7 +72,8 @@ def record_feedback(workspace: Workspace, text: str, reply: str, label: str) -> 
         created=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
     _append(workspace, record)
-    _replay(workspace, load_feedback(workspace))
+    records = load_feedback(workspace)
+    _guarded_replay(workspace, records)
     return record
 
 
@@ -100,6 +101,49 @@ def _append(workspace: Workspace, record: FeedbackRecord) -> None:
     partial = path.with_name(path.name + ".partial")
     partial.write_bytes(previous + (record.model_dump_json() + "\n").encode("utf-8"))
     partial.replace(path)
+
+
+def _guarded_replay(workspace: Workspace, records: list[FeedbackRecord]) -> str:
+    from arcmagickian.train.guard import commit_update
+
+    if len(records) < 2:
+        _replay(workspace, records)
+        return "accepted"
+    held = [records[0]]
+    train = records[1:]
+
+    def score() -> float:
+        return _held_score(workspace, held)
+
+    def apply() -> None:
+        _replay(workspace, train)
+
+    return commit_update(workspace, apply, score)
+
+
+def _held_score(workspace: Workspace, held: list[FeedbackRecord]) -> float:
+    from arcmagickian.nlp.summarize import summarize
+    from arcmagickian.nn.runtime import neural_summary
+    from arcmagickian.train.checkpoint import load_effective
+    from arcmagickian.train.models import SummaryModel, unigram_f1
+
+    scores = []
+    for record in held:
+        if record.label != "good":
+            continue
+        found = neural_summary(workspace, record.text)
+        if found is not None:
+            predicted = found[0]
+        else:
+            learned = load_effective(workspace, "research")
+            if learned is not None:
+                predicted = SummaryModel.from_checkpoint(learned).summarize(record.text)
+            else:
+                predicted = summarize(record.text)
+        scores.append(unigram_f1(predicted, record.reply))
+    if not scores:
+        return 1.0
+    return sum(scores) / len(scores)
 
 
 def _replay(workspace: Workspace, records: list[FeedbackRecord]) -> None:
