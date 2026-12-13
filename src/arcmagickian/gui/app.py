@@ -215,3 +215,11 @@ def _build(root, desk: Desk) -> None:
         transcript.insert("end", f"report: {report}\n")
 
     ttk.Button(pipe, text="Run pipeline", command=run_pipe).pack(side="left", padx=6)
+
+    def run_jobs() -> None:
+        from arcmagickian.jobs import run_due
+
+        done = run_due(desk.workspace)
+        transcript.insert("end", "jobs: " + (", ".join(done) if done else "none") + "\n")
+
+    ttk.Button(pipe, text="Run jobs", command=run_jobs).pack(side="left")
