@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arcmagickian"
+dynamic = ["version"]
+description = "CPU-only niche specialist agents that talk over Reticulum."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "CC0-1.0" }
+authors = [{ name = "arcmagickian contributors" }]
+keywords = ["agents", "reticulum", "cpu", "pydantic"]
+classifiers = [
+  "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: OS Independent",
+  "Environment :: Console",
+]
+dependencies = [
+  "pydantic>=2.6",
+  "httpx>=0.27",
+  "selectolax>=1.0,<2",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+speed = ["cython>=3"]
+
+[project.scripts]
+arcmagickian = "arcmagickian.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/timesnewstylestudios-cpu/arcmagickian_agent"
+
+[tool.setuptools.dynamic]
+version = { attr = "arcmagickian.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
