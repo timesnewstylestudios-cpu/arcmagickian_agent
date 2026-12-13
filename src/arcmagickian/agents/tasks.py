@@ -67,8 +67,29 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
     from arcmagickian.nn.runtime import neural_summary
 
     notes = recall(workspace, agent, text)
+    remembered = text
     if notes:
         text = "Earlier notes: " + " ".join(notes) + "\n" + text
+    from arcmagickian.nlp.abstractive import generate
+
+    abstract = generate(workspace, remembered)
+    if abstract:
+        summary = abstract
+        summary_backend = "abstractive"
+        saved = workspace.write_text(f"notes/{task.id}.txt", summary + "\n", overwrite=True)
+        return TaskResult(
+            id=task.id,
+            ok=True,
+            agent=agent,
+            summary=summary,
+            data={
+                "source": source,
+                "saved": saved,
+                "role": ROLE_FOR_KIND[task.kind].value,
+                "summary_backend": summary_backend,
+                "memory": notes,
+            },
+        )
     found = neural_summary(workspace, text)
     if found is not None:
         summary, summary_backend = found

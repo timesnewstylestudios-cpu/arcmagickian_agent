@@ -146,6 +146,7 @@ def _parser() -> ArcParser:
     from arcmagickian.feedback import register_feedback
     from arcmagickian.nn.distill import register_distill
     from arcmagickian.jobs import register_jobs
+    from arcmagickian.nlp.abstractive import register_abstractive
     from arcmagickian.train.guard import register_rollback
     from arcmagickian.mesh.cli import register_mesh
     from arcmagickian.train.cli import register_train
@@ -155,6 +156,7 @@ def _parser() -> ArcParser:
     register_distill(sub)
     register_rollback(sub)
     register_jobs(sub)
+    register_abstractive(sub)
     register_feedback(sub)
     register_pipeline(sub)
     register_search(sub)
