@@ -8,9 +8,10 @@ datas = collect_data_files("arcmagickian")
 
 block_cipher = None
 
+# Paths are relative to this spec file, which lives in packaging/.
 a = Analysis(
-    ["packaging/windows_main.py"],
-    pathex=["src"],
+    ["windows_main.py"],
+    pathex=["../src"],
     binaries=[],
     datas=datas,
     hiddenimports=hidden,
