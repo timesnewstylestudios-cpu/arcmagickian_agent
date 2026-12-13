@@ -374,6 +374,21 @@ The window's Run jobs button is the same tick.
 
 ```bat
 arcmagickian train-abstractive --workspace .\ws --epochs 1
+```
+
+## Windows executable
+
+The `windows-exe` CI job builds `dist\arcmagickian\arcmagickian.exe` with PyInstaller and uploads it as the `arcmagickian-windows` artifact. The spec excludes torch, TensorFlow, JAX, and ONNX Runtime. Double-click the exe to open the Tkinter window on a `workspace` folder in the current directory. You can also pass the normal CLI arguments.
+
+Build it locally from the **x64 Native Tools** prompt only if you want a local copy. PyInstaller does not need the C compiler for this spec. Do not install torch into that environment.
+
+```bat
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install -U pip
+python -m pip install -e . pyinstaller
+pyinstaller packaging\arcmagickian.spec --noconfirm --distpath dist --workpath build\pyinstaller
+dist\arcmagickian\arcmagickian.exe
 ``` The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
 
 JSONL fields:
