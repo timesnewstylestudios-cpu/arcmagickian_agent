@@ -26,7 +26,6 @@ from arcmagickian.mesh.config import render_config, write_config
 from arcmagickian.models import (
     AgentRole,
     AnnounceBody,
-    TaskResult,
     WireMessage,
     dump_wire,
     load_wire,
@@ -100,6 +99,7 @@ class MeshNode:
         self._hub_link = None
         self._started = False
         self._next_announce = 0.0
+        self._interface_count = 0
         self.destination_hex = ""
         self._destination = None
 
@@ -115,7 +115,7 @@ class MeshNode:
             hub=self.endpoint.hub,
         )
         write_config(config_dir, body)
-        RNS.Reticulum(configdir=str(config_dir), loglevel=RNS.LOG_CRITICAL)
+        RNS.Reticulum(configdir=str(config_dir), loglevel=RNS.LOG_ERROR)
         identity = self._load_identity()
         destination = RNS.Destination(
             identity,
@@ -132,7 +132,35 @@ class MeshNode:
         self._destination = destination
         self.destination_hex = destination.hash.hex()
         self._started = True
+        if not self.endpoint.is_hub:
+            self._wait_until_online(15)
         self.announce()
+        threading.Thread(target=self._warmup_announces, daemon=True).start()
+        self._interface_count = len(RNS.Transport.interfaces)
+
+    def _wait_until_online(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for interface in RNS.Transport.interfaces:
+                if getattr(interface, "online", False) and getattr(interface, "initiator", False):
+                    return
+            time.sleep(0.05)
+        raise MeshError(
+            "could not connect to the hub. Start it first. "
+            "Example: arcmagickian run node --workspace ./hub --listen 127.0.0.1:4242"
+        )
+
+    def _warmup_announces(self) -> None:
+        """Repeat the first announces. The TCP session may still be coming up."""
+
+        for _ in range(6):
+            time.sleep(0.5)
+            if not self._started:
+                return
+            try:
+                self.announce()
+            except Exception:
+                return
 
     def announce(self) -> None:
         if self._destination is None:
@@ -196,6 +224,11 @@ class MeshNode:
             link = self._hub_link
             if link is not None and link.status == RNS.Link.ACTIVE:
                 return self._send_on(link, message)
+            if self._send_to_name(recipient, message):
+                return True
+            coordinator = next((peer for peer in self.peers() if peer.role is AgentRole.coordinator), None)
+            if coordinator is not None and recipient != coordinator.name:
+                return self._send_to_name(coordinator.name, message)
             return False
         if self.role is AgentRole.coordinator:
             link = self._links_by_sender.get(recipient)
@@ -382,38 +415,3 @@ class MeshNode:
         identity.to_file(str(path))
         return identity
 
-
-def echo_handler(node: MeshNode):
-    """Placeholder specialist: prove the mesh before real models are attached."""
-
-    def handle(message: WireMessage) -> WireMessage | None:
-        if message.kind == "ping":
-            return WireMessage(
-                msg_id=_reply_id(message.msg_id),
-                sender=node.name,
-                recipient=message.sender,
-                kind="pong",
-            )
-        if message.kind == "task" and message.task is not None:
-            text = message.task.text or ""
-            return WireMessage(
-                msg_id=_reply_id(message.msg_id),
-                sender=node.name,
-                recipient=message.sender,
-                kind="result",
-                result=TaskResult(
-                    id=message.task.id,
-                    ok=True,
-                    agent=node.name,
-                    summary=f"accepted by {node.role.value}",
-                    data={"bytes": len(text.encode("utf-8"))},
-                ),
-            )
-        return None
-
-    return handle
-
-
-def _reply_id(source: str) -> str:
-    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()[:16]
-    return f"r{digest}"

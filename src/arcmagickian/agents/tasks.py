@@ -1,0 +1,150 @@
+"""Run one task inside a workspace. These functions do not open Reticulum."""
+
+from __future__ import annotations
+
+import json
+from concurrent.futures import ProcessPoolExecutor
+
+from arcmagickian.agents.review import review_task
+from arcmagickian.errors import SandboxError, ToolError
+from arcmagickian.models import ROLE_FOR_KIND, TaskResult, TaskSpec
+from arcmagickian.nlp.classify import classify_name
+from arcmagickian.nlp.extract import extract_fields
+from arcmagickian.nlp.summarize import summarize
+from arcmagickian.workspace import Workspace
+
+_POOL_AT = 8
+
+
+def run_task(workspace: Workspace, task: TaskSpec, *, agent: str) -> TaskResult:
+    """Dispatch on ``task.kind``. Code review never writes. Sort writes only when ``task.apply`` is set."""
+
+    try:
+        if task.kind.value == "research":
+            return _research(workspace, task, agent)
+        if task.kind.value == "code_review":
+            return review_task(workspace, task, agent=agent)
+        if task.kind.value == "sort":
+            return _sort(workspace, task, agent)
+        if task.kind.value == "extract":
+            return _extract(workspace, task, agent)
+    except (SandboxError, ToolError, OSError, ValueError) as exc:
+        return TaskResult(id=task.id, ok=False, agent=agent, error=str(exc))
+    return TaskResult(id=task.id, ok=False, agent=agent, error=f"unsupported task kind {task.kind.value}")
+
+
+def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
+    source = ""
+    if task.url:
+        from arcmagickian.models import ScrapeRequest
+        from arcmagickian.tools.scrape import scrape
+
+        document = scrape(workspace, ScrapeRequest(url=task.url))
+        text = document.text
+        source = document.final_url
+    elif task.path:
+        text = workspace.read_text(task.path)
+        source = task.path
+    elif task.text:
+        text = task.text
+        source = "task"
+    else:
+        return TaskResult(
+            id=task.id,
+            ok=False,
+            agent=agent,
+            error='research needs --text, --path, or a url. Example: --task-kind research --text "Sentence one. Sentence two."',
+        )
+    summary = summarize(text)
+    saved = workspace.write_text(f"notes/{task.id}.txt", summary + "\n", overwrite=True)
+    return TaskResult(
+        id=task.id,
+        ok=True,
+        agent=agent,
+        summary=summary,
+        data={"source": source, "saved": saved, "role": ROLE_FOR_KIND[task.kind].value},
+    )
+
+
+def _extract(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
+    if task.path:
+        text = workspace.read_text(task.path)
+    elif task.text:
+        text = task.text
+    else:
+        return TaskResult(
+            id=task.id,
+            ok=False,
+            agent=agent,
+            error="extract needs --text or --path",
+        )
+    found = extract_fields(text, task.fields or None)
+    bits = [f"{name}={len(values)}" for name, values in found.items()]
+    return TaskResult(
+        id=task.id,
+        ok=True,
+        agent=agent,
+        summary="extracted " + ", ".join(bits),
+        data={"fields": found},
+    )
+
+
+def _sort(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
+    rows = []
+    for relative in workspace.list_files("."):
+        if relative.startswith("sorted/") or relative == "sort_report.json":
+            continue
+        try:
+            sample = workspace.read_prefix(relative, 4096).decode("utf-8", errors="replace")
+        except SandboxError:
+            continue
+        rows.append({"path": relative, "sample": sample})
+    categories = _categories(rows)
+    moved = 0
+    report = []
+    for row, category in zip(rows, categories):
+        entry = {"path": row["path"], "category": category, "moved": False}
+        if task.apply:
+            destination = f"sorted/{category}/{row['path'].rsplit('/', 1)[-1]}"
+            if destination != row["path"]:
+                workspace.write_bytes(destination, _read_all(workspace, row["path"]), overwrite=True)
+                workspace.remove(row["path"])
+                moved += 1
+                entry["moved"] = True
+                entry["path"] = destination
+        report.append(entry)
+    workspace.write_text("sort_report.json", json.dumps(report, indent=2) + "\n", overwrite=True)
+    summary = f"classified {len(report)} file(s)"
+    if task.apply:
+        summary += f"; moved {moved}"
+    else:
+        summary += "; dry-run (pass apply to move files)"
+    return TaskResult(
+        id=task.id,
+        ok=True,
+        agent=agent,
+        summary=summary,
+        data={"files": report, "apply": task.apply},
+    )
+
+
+def _read_all(workspace: Workspace, relative: str) -> bytes:
+    path = workspace.resolve(relative)
+    data = path.read_bytes()
+    if len(data) > 8_000_000:
+        raise SandboxError(f"file is {len(data)} bytes; the limit is 8000000")
+    return data
+
+
+def _categories(rows: list[dict[str, str]]) -> list[str]:
+    if len(rows) < _POOL_AT:
+        return [classify_name(row["path"], row["sample"]) for row in rows]
+    try:
+        with ProcessPoolExecutor(max_workers=2) as pool:
+            return list(pool.map(_classify_row, rows))
+    except Exception:
+        return [classify_name(row["path"], row["sample"]) for row in rows]
+
+
+def _classify_row(row: dict[str, str]) -> str:
+    return classify_name(row["path"], row["sample"])

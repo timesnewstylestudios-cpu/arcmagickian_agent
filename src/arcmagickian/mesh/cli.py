@@ -109,7 +109,8 @@ def _open(path: str) -> Workspace:
 
 
 def cmd_node(args: argparse.Namespace) -> int:
-    from arcmagickian.mesh.node import MeshNode, echo_handler
+    from arcmagickian.agents.dispatch import message_handler
+    from arcmagickian.mesh.node import MeshNode
 
     if args.announce_interval <= 0:
         raise MeshError("--announce-interval must be > 0. Example: --announce-interval 8")
@@ -122,15 +123,19 @@ def cmd_node(args: argparse.Namespace) -> int:
     )
     node.start()
     where = f"{args.listen}"
-    print(f"ready: node name={node.name} listen={where} destination={node.destination_hex}", flush=True)
+    print(
+        f"ready: node name={node.name} listen={where} destination={node.destination_hex} interfaces={node._interface_count}",
+        flush=True,
+    )
     try:
-        return node.serve(echo_handler(node))
+        return node.serve(message_handler(node))
     except KeyboardInterrupt:
         return 0
 
 
 def cmd_agent(args: argparse.Namespace) -> int:
-    from arcmagickian.mesh.node import MeshNode, echo_handler
+    from arcmagickian.agents.dispatch import message_handler
+    from arcmagickian.mesh.node import MeshNode
 
     if args.announce_interval <= 0:
         raise MeshError("--announce-interval must be > 0")
@@ -144,11 +149,11 @@ def cmd_agent(args: argparse.Namespace) -> int:
     )
     node.start()
     print(
-        f"ready: agent name={node.name} role={node.role.value} hub={args.hub} destination={node.destination_hex}",
+        f"ready: agent name={node.name} role={node.role.value} hub={args.hub} destination={node.destination_hex} interfaces={node._interface_count}",
         flush=True,
     )
     try:
-        return node.serve(echo_handler(node))
+        return node.serve(message_handler(node))
     except KeyboardInterrupt:
         return 0
 
