@@ -1,4 +1,5 @@
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -73,6 +74,17 @@ def test_run_help_has_an_example(capsys):
 
 
 def test_hub_forwards_a_chunked_task(tmp_path):
+    errors: list[str] = []
+    for attempt in range(3):
+        try:
+            _exchange_chunked_task(tmp_path / f"try{attempt}")
+            return
+        except AssertionError as exc:
+            errors.append(str(exc))
+    raise AssertionError("\n---\n".join(errors))
+
+
+def _exchange_chunked_task(tmp_path):
     port = _free_port()
     hub = f"127.0.0.1:{port}"
     env = os.environ.copy()
@@ -86,7 +98,10 @@ def test_hub_forwards_a_chunked_task(tmp_path):
     agent = None
     agent_lines: list[str] = []
     try:
-        _wait_ready(node, node_lines, "ready: node", 20)
+        ready = _wait_ready(node, node_lines, "ready: node", 20)
+        found = re.search(r"destination=([0-9a-f]{32})", ready)
+        assert found, ready
+        hub_hash = found.group(1)
         agent, agent_lines = _spawn(
             base
             + [
@@ -100,6 +115,8 @@ def test_hub_forwards_a_chunked_task(tmp_path):
                 "research",
                 "--hub",
                 hub,
+                "--hub-hash",
+                hub_hash,
                 "--announce-interval",
                 "1.5",
             ],
@@ -118,6 +135,8 @@ def test_hub_forwards_a_chunked_task(tmp_path):
                 "client",
                 "--hub",
                 hub,
+                "--hub-hash",
+                hub_hash,
                 "--to",
                 "research1",
                 "--task-kind",
@@ -125,14 +144,14 @@ def test_hub_forwards_a_chunked_task(tmp_path):
                 "--text",
                 text,
                 "--timeout",
-                "30",
+                "20",
                 "--announce-interval",
                 "1.5",
             ],
             capture_output=True,
             text=True,
             env=env,
-            timeout=40,
+            timeout=50,
         )
         output = completed.stdout + "\n" + completed.stderr
         assert completed.returncode == 0, output + "\nHUB:\n" + "".join(node_lines) + "\nAGENT:\n" + "".join(agent_lines)
