@@ -31,9 +31,17 @@ def load_minilm(workspace: Workspace) -> "MiniLM | None":
     return load_int8(directory)
 
 
-def neural_summary(workspace: Workspace, text: str) -> str | None:
+def neural_summary(workspace: Workspace, text: str) -> tuple[str, str] | None:
+    """Return ``(summary, backend)`` when the encoder is installed."""
+
     model = load_minilm(workspace)
     if model is None:
         return None
-    summary = model.rank_sentences(text)
-    return summary or None
+    from arcmagickian.nn.finetune import load_tune, rank_sentences
+
+    tune = load_tune(workspace)
+    summary = rank_sentences(model, text, tune)
+    if not summary:
+        return None
+    backend = "minilm-head" if tune is not None and tune.hidden == model.config.hidden_size else "minilm"
+    return summary, backend

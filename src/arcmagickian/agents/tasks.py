@@ -59,8 +59,12 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
         )
     from arcmagickian.nn.runtime import neural_summary
 
-    summary = neural_summary(workspace, text)
-    summary_backend = "minilm"
+    found = neural_summary(workspace, text)
+    if found is not None:
+        summary, summary_backend = found
+    else:
+        summary = None
+        summary_backend = ""
     if summary is None:
         learned = load_effective(workspace, "research")
         if learned is not None:
