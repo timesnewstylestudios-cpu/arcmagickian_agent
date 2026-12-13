@@ -189,6 +189,18 @@ def _build(root, desk: Desk) -> None:
     ttk.Button(row, text="Good", command=lambda: mark("good")).pack(side="left")
     ttk.Button(row, text="Bad", command=lambda: mark("bad")).pack(side="left")
 
+    def rollback() -> None:
+        from arcmagickian.train.guard import rollback_previous
+
+        try:
+            stamp = rollback_previous(desk.workspace)
+        except ValueError as exc:
+            transcript.insert("end", f"{exc}\n")
+            return
+        transcript.insert("end", f"restored {stamp}\n")
+
+    ttk.Button(row, text="Rollback", command=rollback).pack(side="left")
+
     pipe = ttk.Frame(root, padding=8)
     pipe.pack(fill="x")
     spec = ttk.Entry(pipe)

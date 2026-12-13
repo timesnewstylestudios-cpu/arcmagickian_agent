@@ -348,7 +348,14 @@ arcmagickian feedback --workspace .\ws --good --text "Cats sleep. Cats hunt." --
 arcmagickian feedback --workspace .\ws --bad --text "Cats sleep. Cats hunt." --reply "A short note."
 ```
 
-Each mark is appended to `.arcmagickian/feedback/feedback.jsonl` by writing a temporary file and replacing the old one. The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
+Each mark is appended to `.arcmagickian/feedback/feedback.jsonl` by writing a temporary file and replacing the old one. When there is an earlier mark, that mark is held out. If the summary score on it drops by more than 0.05, the previous research and MiniLM checkpoints are restored. Snapshots stay in `.arcmagickian/checkpoints/history/`.
+
+```bat
+arcmagickian rollback --workspace .\ws --list
+arcmagickian rollback --workspace .\ws --previous
+```
+
+The window has a Rollback button for the same restore. The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
 
 JSONL fields:
 

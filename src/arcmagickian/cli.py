@@ -145,12 +145,14 @@ def _parser() -> ArcParser:
     from arcmagickian.search.index import register_search
     from arcmagickian.feedback import register_feedback
     from arcmagickian.nn.distill import register_distill
+    from arcmagickian.train.guard import register_rollback
     from arcmagickian.mesh.cli import register_mesh
     from arcmagickian.train.cli import register_train
 
     register_mesh(sub)
     register_train(sub)
     register_distill(sub)
+    register_rollback(sub)
     register_feedback(sub)
     register_pipeline(sub)
     register_search(sub)
