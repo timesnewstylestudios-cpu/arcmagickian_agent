@@ -79,6 +79,7 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
     mode = send.add_mutually_exclusive_group(required=True)
     mode.add_argument("--ping", action="store_true", help="Send a ping and wait for a pong.")
     mode.add_argument("--task-kind", choices=[kind.value for kind in TaskKind], help="Task kind to send.")
+    mode.add_argument("--pipeline", help="PipelineSpec JSON file to send to --to.")
     send.add_argument("--text", default="", help="Task text. Used with --task-kind.")
     send.add_argument("--task-id", default="", help="Task id. A random id is used when omitted.")
     send.set_defaults(func=cmd_send)
@@ -197,6 +198,13 @@ def cmd_send(args: argparse.Namespace) -> int:
                 print(f"kind: pong", flush=True)
                 print(f"sender: {incoming.sender}", flush=True)
                 return 0
+            if incoming.kind == "pipeline_result" and incoming.pipeline_result is not None:
+                print("kind: pipeline_result", flush=True)
+                print(f"sender: {incoming.sender}", flush=True)
+                print(f"ok: {str(incoming.pipeline_result.ok).lower()}", flush=True)
+                print(f"report: {incoming.pipeline_result.report_path}", flush=True)
+                print(f"steps: {len(incoming.pipeline_result.steps)}", flush=True)
+                return 0 if incoming.pipeline_result.ok else 1
             if incoming.kind == "result" and incoming.result is not None:
                 print("kind: result", flush=True)
                 print(f"sender: {incoming.sender}", flush=True)
@@ -224,6 +232,23 @@ def _outgoing(args: argparse.Namespace, sender: str) -> WireMessage:
             sender=sender,
             recipient=args.to,
             kind="ping",
+        )
+    if args.pipeline:
+        from pathlib import Path
+
+        from arcmagickian.errors import ValidationFailure
+        from arcmagickian.models.pipeline import PipelineSpec
+
+        try:
+            spec = PipelineSpec.model_validate_json(Path(args.pipeline).read_bytes())
+        except (OSError, ValueError) as exc:
+            raise ValidationFailure(f"invalid pipeline spec: {exc}") from exc
+        return WireMessage(
+            msg_id=secrets.token_hex(8),
+            sender=sender,
+            recipient=args.to,
+            kind="pipeline",
+            pipeline=spec,
         )
     task_id = args.task_id or secrets.token_hex(8)
     return WireMessage(

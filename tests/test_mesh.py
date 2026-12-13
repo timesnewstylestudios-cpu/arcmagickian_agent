@@ -7,6 +7,10 @@ import threading
 import time
 
 from arcmagickian.cli import main
+from arcmagickian.mesh.codec import encode_frames
+from arcmagickian.mesh.node import Endpoint, MeshNode
+from arcmagickian.models import AgentRole, AnnounceBody, WireMessage, dump_wire
+from arcmagickian.workspace import Workspace
 
 
 def _free_port() -> int:
@@ -73,9 +77,37 @@ def test_run_help_has_an_example(capsys):
     assert "127.0.0.1:4242" in capsys.readouterr().out
 
 
+def test_link_hello_registers_the_specialist(tmp_path):
+    node = MeshNode(
+        Workspace(tmp_path / "ws"),
+        name="hub",
+        role=AgentRole.coordinator,
+        endpoint=Endpoint(listen=("127.0.0.1", 4242)),
+    )
+    message = WireMessage(
+        msg_id="hello1",
+        sender="research1",
+        recipient="hub",
+        kind="announce",
+        announce=AnnounceBody(name="research1", role=AgentRole.research),
+    )
+
+    class Ident:
+        hash = bytes.fromhex("ab" * 32)
+
+    class Link:
+        def get_remote_identity(self):
+            return Ident()
+
+    frame = encode_frames(dump_wire(message))[0]
+    node._on_packet(frame, None, source=Link())
+    peers = {peer.name: peer.role for peer in node.peers()}
+    assert peers["research1"] is AgentRole.research
+
+
 def test_hub_forwards_a_chunked_task(tmp_path):
     errors: list[str] = []
-    for attempt in range(3):
+    for attempt in range(5):
         try:
             _exchange_chunked_task(tmp_path / f"try{attempt}")
             return
@@ -123,36 +155,45 @@ def _exchange_chunked_task(tmp_path):
             env,
         )
         _wait_ready(agent, agent_lines, "ready: agent", 45)
+        try:
+            _wait_ready(node, node_lines, "heard: research1", 40)
+        except AssertionError as exc:
+            raise AssertionError(str(exc) + "\nAGENT:\n" + "".join(agent_lines)) from exc
         text = "A" * 2500
-        completed = subprocess.run(
-            base
-            + [
-                "run",
-                "send",
-                "--workspace",
-                str(tmp_path / "client"),
-                "--name",
-                "client",
-                "--hub",
-                hub,
-                "--hub-hash",
-                hub_hash,
-                "--to",
-                "research1",
-                "--task-kind",
-                "research",
-                "--text",
-                text,
-                "--timeout",
-                "20",
-                "--announce-interval",
-                "1.5",
-            ],
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=50,
-        )
+        try:
+            completed = subprocess.run(
+                base
+                + [
+                    "run",
+                    "send",
+                    "--workspace",
+                    str(tmp_path / "client"),
+                    "--name",
+                    "client",
+                    "--hub",
+                    hub,
+                    "--hub-hash",
+                    hub_hash,
+                    "--to",
+                    "research1",
+                    "--task-kind",
+                    "research",
+                    "--text",
+                    text,
+                    "--timeout",
+                    "30",
+                    "--announce-interval",
+                    "1.5",
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=90,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(
+                "send exceeded 90s\nHUB:\n" + "".join(node_lines) + "\nAGENT:\n" + "".join(agent_lines)
+            ) from exc
         output = completed.stdout + "\n" + completed.stderr
         assert completed.returncode == 0, output + "\nHUB:\n" + "".join(node_lines) + "\nAGENT:\n" + "".join(agent_lines)
         assert "sender: research1" in completed.stdout

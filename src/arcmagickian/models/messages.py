@@ -5,10 +5,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from arcmagickian.errors import ValidationFailure
+from arcmagickian.models.pipeline import PipelineResult, PipelineSpec
 from arcmagickian.models.roles import AgentRole
 from arcmagickian.models.tasks import TaskResult, TaskSpec
 
-MessageKind = Literal["announce", "task", "result", "ping", "pong", "error"]
+MessageKind = Literal["announce", "task", "result", "pipeline", "pipeline_result", "ping", "pong", "error"]
 
 # Keep announces small. Reticulum carries them inside a single packet.
 MAX_ANNOUNCE_APP_DATA = 160
@@ -53,6 +54,8 @@ class WireMessage(BaseModel):
     kind: MessageKind
     task: TaskSpec | None = None
     result: TaskResult | None = None
+    pipeline: PipelineSpec | None = None
+    pipeline_result: PipelineResult | None = None
     announce: AnnounceBody | None = None
     error: str | None = None
 
@@ -62,6 +65,10 @@ class WireMessage(BaseModel):
             raise ValueError("task message requires task")
         if self.kind == "result" and self.result is None:
             raise ValueError("result message requires result")
+        if self.kind == "pipeline" and self.pipeline is None:
+            raise ValueError("pipeline message requires pipeline")
+        if self.kind == "pipeline_result" and self.pipeline_result is None:
+            raise ValueError("pipeline_result message requires pipeline_result")
         if self.kind == "announce" and self.announce is None:
             raise ValueError("announce message requires announce")
         if self.kind == "error" and not self.error:

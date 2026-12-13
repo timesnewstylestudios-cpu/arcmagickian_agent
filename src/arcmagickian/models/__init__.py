@@ -1,6 +1,7 @@
 """Pydantic models for configuration, wire messages, tasks, and tools."""
 
 from arcmagickian.models.config import AgentConfig, BackendName, CpuFeatures
+from arcmagickian.models.pipeline import PipelineResult, PipelineSpec, PipelineStep
 from arcmagickian.models.messages import (
     MAX_WIRE_BYTES,
     AnnounceBody,
@@ -27,6 +28,9 @@ __all__ = [
     "BackendName",
     "CpuFeatures",
     "FileReadRequest",
+    "PipelineResult",
+    "PipelineSpec",
+    "PipelineStep",
     "FileSaveRequest",
     "ROLE_FOR_KIND",
     "ScrapeDocument",

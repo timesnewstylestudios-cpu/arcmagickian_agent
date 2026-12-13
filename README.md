@@ -233,6 +233,21 @@ arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --
 
 Start `review1` with `--role code_review`. The reply's `suggestions` list is the review. The source file is unchanged.
 
+## Pipelines
+
+A pipeline is a Pydantic spec: research, then extract, then sort, then a report saved in the workspace. Each step with no `text`, `path`, or `url` receives the previous step's summary. `apply` defaults to false, so a sort step does not move files unless the spec says so. Code review still only returns suggestions.
+
+```bat
+arcmagickian pipeline --workspace .\ws --spec pipeline.json
+arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to hub --pipeline pipeline.json
+```
+
+```json
+{"id":"brief","steps":[{"kind":"research","text":"Cats sleep. Cats hunt."},{"kind":"extract","fields":["heading"]}],"report_path":"reports/brief.json"}
+```
+
+The spec travels as a `pipeline` wire message. The receiver runs every step in its own workspace and replies with `pipeline_result`.
+
 ## How to add a niche
 
 1. Add a value to `AgentRole` and `TaskKind` in `src/arcmagickian/models/roles.py`, and map the kind in `ROLE_FOR_KIND`.

@@ -24,6 +24,17 @@ def message_handler(node):
                 recipient=message.sender,
                 kind="pong",
             )
+        if message.kind == "pipeline" and message.pipeline is not None:
+            from arcmagickian.agents.pipeline import run_pipeline
+
+            outcome = run_pipeline(node.workspace, message.pipeline, agent=node.name)
+            return WireMessage(
+                msg_id=_reply_id(message.msg_id),
+                sender=node.name,
+                recipient=message.sender,
+                kind="pipeline_result",
+                pipeline_result=outcome,
+            )
         if message.kind != "task" or message.task is None:
             return None
         if node.role is AgentRole.coordinator:
