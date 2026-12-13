@@ -366,7 +366,15 @@ arcmagickian jobs add --workspace .\ws --id inbox --kind watch_folder --path not
 arcmagickian jobs run --workspace .\ws
 ```
 
-The window's Run jobs button is the same tick. The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
+The window's Run jobs button is the same tick.
+
+## Tiny abstractive summary
+
+`train-abstractive` fits a GRU with hidden size 16 on your summary JSONL, or on the bundled research corpus when you do not pass `--data`. It is trained from scratch in NumPy. A model this small, on a few dozen sentences, does not write reliable abstracts. Research uses a generated summary only when at least one of its words appears in the source. Otherwise it keeps the extractive summary (MiniLM student, teacher, linear ranker, or term frequency). Expect short, repetitive output and treat the extractive summary as the one to trust until you have a much larger corpus.
+
+```bat
+arcmagickian train-abstractive --workspace .\ws --epochs 1
+``` The ranker then replays every saved mark once. With MiniLM installed that updates the sentence head. Without it, the four-weight research ranker is updated. A bad mark pushes the reply's sentences down and the other sentences up.
 
 JSONL fields:
 
