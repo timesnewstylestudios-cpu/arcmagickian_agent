@@ -255,7 +255,15 @@ Weights are stored per-tensor symmetric int8 (about 23 MB on disk and in RAM). E
 
 A 64-token forward is about 0.7 billion floating-point operations. On the N4020 (1.1 GHz, two cores, no AVX) expect a few seconds per sentence, and on the order of a minute to rank a page of about 20 sentences. This is an operation-count estimate, not a stopwatch reading from that laptop. The pure-Python numeric backend skips the encoder and keeps the count ranker. A full T5-small abstractive model is about 60 million parameters and is not run; summaries stay extractive.
 
-Installing the real weights is a separate opt-in step. Until that bundle exists, research behaves as before.
+Installing the real weights is opt-in. Until that bundle exists, research behaves as before.
+
+```bat
+arcmagickian download-weights --workspace .\ws --model minilm-l6-v2 --dry-run
+arcmagickian download-weights --workspace .\ws --model minilm-l6-v2
+arcmagickian download-weights --workspace .\ws --model minilm-l6-v2 --from-file .\minilm
+```
+
+The first command prints the pinned Hugging Face revision and does not open a connection. The second downloads `config.json`, `vocab.txt`, and `model.safetensors` into `.arcmagickian/cache/hf/<revision>/`, checks each SHA-256 and byte size, and converts them to int8 under `.arcmagickian/weights/minilm/`. `--from-file` points at a directory with those three files and checks the same checksums. A mismatch deletes the partial download and does not install. Running the command again when the revision is already installed prints `status: present`. Conversion holds the 90 MB float file plus about 23 MB of int8 weights, which is a small fraction of 4 GB. The licence is Apache-2.0.
 
 JSONL fields:
 
