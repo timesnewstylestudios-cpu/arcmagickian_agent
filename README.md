@@ -274,6 +274,17 @@ arcmagickian trust --workspace .\hub --disable
 
 Put the hub hash and each agent hash in the list on every machine that has the list enabled. `run node` prints `destination=` when it starts; that 32-byte hex value is the hash.
 
+## Reading and search
+
+PDF text uses `pypdf`, which is pure Python. DOCX text is read from `word/document.xml` with the standard-library XML parser. Scraped HTML also keeps an `article` field: menus, scripts, and footers are dropped and the densest remaining block is kept.
+
+```bat
+arcmagickian search --workspace .\ws --rebuild
+arcmagickian search --workspace .\ws --query "cats hunt"
+```
+
+The index is BM25 and lives at `.arcmagickian/search/index.json`. Tokenising uses the optional Cython extension when that extension is built; otherwise the same formula runs in Python. Agents call the `workspace.search` tool with `{"query": "cats", "limit": 5}`. The index does not leave the workspace, and a file outside it cannot be added.
+
 ## How to add a niche
 
 1. Add a value to `AgentRole` and `TaskKind` in `src/arcmagickian/models/roles.py`, and map the kind in `ROLE_FOR_KIND`.

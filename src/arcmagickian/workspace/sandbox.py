@@ -82,6 +82,15 @@ class Workspace:
             raise SandboxError(f"not a file: {user_path}")
         path.unlink()
 
+    def read_bytes(self, user_path: str, *, allow_private: bool = False) -> bytes:
+        path = self.resolve(user_path, allow_private=allow_private)
+        if not path.is_file():
+            raise SandboxError(f"not a file: {user_path}")
+        size = path.stat().st_size
+        if size > _MAX_FILE_BYTES:
+            raise SandboxError(f"file is {size} bytes; the limit is {_MAX_FILE_BYTES}")
+        return path.read_bytes()
+
     def read_text(self, user_path: str, *, allow_private: bool = False) -> str:
         path = self.resolve(user_path, allow_private=allow_private)
         if not path.is_file():

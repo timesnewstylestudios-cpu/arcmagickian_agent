@@ -1,0 +1,134 @@
+"""BM25 over the workspace. Tokenising uses the Cython path when it is built."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+
+from arcmagickian.errors import SandboxError, ToolError
+from arcmagickian.read.documents import read_workspace_file
+from arcmagickian.textutil import _load_native, tokenize
+from arcmagickian.workspace import Workspace
+
+_K1 = 1.5
+_B = 0.75
+_TEXT = {".txt", ".md", ".py", ".json", ".jsonl", ".html", ".pdf", ".docx"}
+
+
+def register_search(sub) -> None:
+    command = sub.add_parser(
+        "search",
+        help="Build or query a BM25 index of the workspace.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    command.example = 'arcmagickian search --workspace ./ws --query "cats hunt"'
+    command.add_argument("--workspace", required=True)
+    command.add_argument("--query", default="", help="Words to search for. Omit with --rebuild to only build.")
+    command.add_argument("--limit", type=int, default=5)
+    command.add_argument("--rebuild", action="store_true", help="Rebuild the index before searching.")
+    command.set_defaults(func=cmd_search)
+    command.epilog = (
+        "Examples:\n"
+        "  arcmagickian search --workspace ./ws --rebuild\n"
+        '  arcmagickian search --workspace ./ws --query "cats hunt"'
+    )
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    workspace = Workspace(args.workspace)
+    if args.rebuild and not args.query:
+        index = build_index(workspace)
+        print(f"documents: {index['count']}")
+        print("path: .arcmagickian/search/index.json")
+        return 0
+    if not args.query:
+        raise ToolError(
+            'pass --query or --rebuild. Example: arcmagickian search --workspace ./ws --query "cats"'
+        )
+    hits = search(workspace, args.query, limit=args.limit, rebuild=args.rebuild)
+    print(f"hits: {len(hits)}")
+    for hit in hits:
+        print(f"{hit['path']}\t{hit['score']:.4f}")
+    return 0
+
+
+def bm25_term(tf: float, idf: float, doc_len: float, avg_len: float, k1: float = _K1, b: float = _B) -> float:
+    native = _load_native()
+    if native is not None and hasattr(native, "bm25_term"):
+        return float(native.bm25_term(tf, idf, doc_len, avg_len, k1, b))
+    average = avg_len if avg_len > 0 else 1.0
+    denom = tf + k1 * (1.0 - b + b * doc_len / average)
+    if denom == 0:
+        return 0.0
+    return idf * (tf * (k1 + 1.0)) / denom
+
+
+def build_index(workspace: Workspace) -> dict:
+    documents = []
+    df: dict[str, int] = {}
+    for relative in workspace.list_files("."):
+        suffix = "." + relative.rsplit(".", 1)[-1].lower() if "." in relative else ""
+        if suffix not in _TEXT:
+            continue
+        try:
+            text = read_workspace_file(workspace, relative)
+        except (SandboxError, ToolError, OSError, UnicodeError):
+            continue
+        counts: dict[str, int] = {}
+        for token in tokenize(text):
+            counts[token] = counts.get(token, 0) + 1
+        if not counts:
+            continue
+        documents.append({"path": relative, "length": sum(counts.values()), "tf": counts})
+        for token in counts:
+            df[token] = df.get(token, 0) + 1
+    total_length = sum(item["length"] for item in documents)
+    index = {
+        "version": 1,
+        "documents": documents,
+        "df": df,
+        "avg": (total_length / len(documents)) if documents else 0.0,
+        "count": len(documents),
+    }
+    _write(workspace, index)
+    return index
+
+
+def load_index(workspace: Workspace) -> dict:
+    path = workspace.private_path("search", "index.json")
+    if not path.is_file():
+        return build_index(workspace)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def search(workspace: Workspace, query: str, *, limit: int = 5, rebuild: bool = False) -> list[dict]:
+    if limit < 1:
+        raise ToolError("limit must be >= 1")
+    index = build_index(workspace) if rebuild else load_index(workspace)
+    tokens = tokenize(query)
+    if not tokens or not index["documents"]:
+        return []
+    count = max(int(index["count"]), 1)
+    ranked = []
+    for document in index["documents"]:
+        score = 0.0
+        for token in tokens:
+            tf = document["tf"].get(token, 0)
+            if not tf:
+                continue
+            doc_freq = int(index["df"].get(token, 0))
+            idf = math.log(1.0 + (count - doc_freq + 0.5) / (doc_freq + 0.5))
+            score += bm25_term(tf, idf, document["length"], float(index["avg"]))
+        if score > 0:
+            ranked.append({"path": document["path"], "score": score})
+    ranked.sort(key=lambda item: item["score"], reverse=True)
+    return ranked[:limit]
+
+
+def _write(workspace: Workspace, index: dict) -> None:
+    path = workspace.private_path("search", "index.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes((json.dumps(index) + "\n").encode("utf-8"))
+    partial.replace(path)

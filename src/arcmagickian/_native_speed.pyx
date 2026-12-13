@@ -86,3 +86,12 @@ def cosine(object left, object right):
     if left_norm == 0.0 or right_norm == 0.0:
         return 0.0
     return dot / ((left_norm * right_norm) ** 0.5)
+
+
+def bm25_term(double tf, double idf, double doc_len, double avg_len, double k1, double b):
+    """One BM25 term. Same formula as the pure-Python fallback."""
+    cdef double average = avg_len if avg_len > 0.0 else 1.0
+    cdef double denom = tf + k1 * (1.0 - b + b * doc_len / average)
+    if denom == 0.0:
+        return 0.0
+    return idf * (tf * (k1 + 1.0)) / denom

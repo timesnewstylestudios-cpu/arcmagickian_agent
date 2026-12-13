@@ -25,6 +25,7 @@ dependencies = [
   "selectolax>=1.0,<2",
   "numpy>=1.26",
   "rns>=1.6,<2",
+  "pypdf>=5,<7",
 ]
 
 [project.optional-dependencies]
