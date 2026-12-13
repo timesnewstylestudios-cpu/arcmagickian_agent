@@ -133,7 +133,8 @@ class MeshNode:
         self.destination_hex = destination.hash.hex()
         self._started = True
         if not self.endpoint.is_hub:
-            self._wait_until_online(15)
+            self._wait_until_online(20)
+            self._wait_for_hub_link(20)
         self.announce()
         threading.Thread(target=self._warmup_announces, daemon=True).start()
         self._interface_count = len(RNS.Transport.interfaces)
@@ -150,11 +151,39 @@ class MeshNode:
             "Example: arcmagickian run node --workspace ./hub --listen 127.0.0.1:4242"
         )
 
+    def _wait_for_hub_link(self, timeout: float) -> None:
+        """Open a link and send one hello so the hub can forward without an announce."""
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self._open_hub_link()
+            link = self._hub_link
+            if link is not None and link.status == RNS.Link.ACTIVE and self._introduce():
+                time.sleep(0.2)
+                self._introduce()
+                return
+            time.sleep(0.5)
+        raise MeshError(
+            "could not open a link to the hub. "
+            "Example: arcmagickian run node --workspace ./hub --listen 127.0.0.1:4242"
+        )
+
+    def _introduce(self) -> bool:
+        if self._hub_link is None:
+            return False
+        hello = WireMessage(
+            msg_id=hashlib.sha256(f"hello-{self.name}".encode("utf-8")).hexdigest()[:16],
+            sender=self.name,
+            recipient="hub",
+            kind="ping",
+        )
+        return self._send_on(self._hub_link, hello)
+
     def _warmup_announces(self) -> None:
         """Repeat the first announces. The TCP session may still be coming up."""
 
-        for _ in range(6):
-            time.sleep(0.5)
+        for _ in range(4):
+            time.sleep(1.1)
             if not self._started:
                 return
             try:
@@ -219,25 +248,15 @@ class MeshNode:
         recipient = message.recipient
         if not recipient:
             return False
-        if self.prefer_link and self.role is not AgentRole.coordinator:
+        if not self.endpoint.is_hub:
             self._open_hub_link()
             link = self._hub_link
             if link is not None and link.status == RNS.Link.ACTIVE:
                 return self._send_on(link, message)
-            if self._send_to_name(recipient, message):
-                return True
-            coordinator = next((peer for peer in self.peers() if peer.role is AgentRole.coordinator), None)
-            if coordinator is not None and recipient != coordinator.name:
-                return self._send_to_name(coordinator.name, message)
-            return False
-        if self.role is AgentRole.coordinator:
-            link = self._links_by_sender.get(recipient)
-            if link is not None and getattr(link, "status", None) == RNS.Link.ACTIVE:
-                return self._send_on(link, message)
             return self._send_to_name(recipient, message)
-        coordinator = next((peer for peer in self.peers() if peer.role is AgentRole.coordinator), None)
-        if coordinator is not None and recipient != coordinator.name:
-            return self._send_to_name(coordinator.name, message)
+        link = self._links_by_sender.get(recipient)
+        if link is not None and getattr(link, "status", None) == RNS.Link.ACTIVE:
+            return self._send_on(link, message)
         return self._send_to_name(recipient, message)
 
     def serve(self, handler, *, seconds: float | None = None) -> int:
