@@ -57,7 +57,9 @@ def user_path(workspace: Workspace, niche: str):
 def save(workspace: Workspace, model: Checkpoint) -> str:
     path = user_path(workspace, model.niche)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes((dumps(model) + "\n").encode("utf-8"))
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes((dumps(model) + "\n").encode("utf-8"))
+    partial.replace(path)
     return workspace.relative(path)
 
 

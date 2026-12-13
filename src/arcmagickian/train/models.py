@@ -155,18 +155,20 @@ class SummaryModel:
                 overlap = len(set(tokens) & reference_tokens) / len(set(tokens))
                 label = 1.0 if overlap >= 0.5 or sentence in reference else 0.0
             features = self._features(sentence, index, len(sentences), doc_counts)
-            score = self._dot(features)
-            # Numerically stable sigmoid.
-            if score >= 0:
-                prediction = 1.0 / (1.0 + math.exp(-score))
-            else:
-                exponent = math.exp(score)
-                prediction = exponent / (1.0 + exponent)
-            error = prediction - label
-            self.weights = [
-                weight - self.lr * error * feature for weight, feature in zip(self.weights, features)
-            ]
-            self.step += 1
+            self.observe_features(features, label)
+
+    def observe_features(self, features: list[float], label: float) -> None:
+        score = self._dot(features)
+        if score >= 0:
+            prediction = 1.0 / (1.0 + math.exp(-score))
+        else:
+            exponent = math.exp(score)
+            prediction = exponent / (1.0 + exponent)
+        error = prediction - label
+        self.weights = [
+            weight - self.lr * error * feature for weight, feature in zip(self.weights, features)
+        ]
+        self.step += 1
 
     def summarize(self, text: str, max_sentences: int = 3) -> str:
         sentences = split_sentences(text)
