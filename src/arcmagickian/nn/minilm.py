@@ -96,7 +96,7 @@ class MiniLM:
         _, pooled = self.forward(np.asarray(ids, dtype=np.int64), np.asarray(mask, dtype=np.float32))
         return pooled
 
-    def rank_sentences(self, text: str, *, max_sentences: int = 3) -> str:
+    def rank_sentences(self, text: str, *, max_sentences: int = 3, workspace=None) -> str:
         """Keep the sentences closest to the document embedding, in original order."""
 
         from arcmagickian.nlp.summarize import split_sentences
@@ -104,7 +104,7 @@ class MiniLM:
         sentences = split_sentences(text)
         if len(sentences) <= max_sentences:
             return " ".join(sentences)
-        vectors = [self.embed_text(sentence) for sentence in sentences]
+        vectors = [_embed_for_rank(self, sentence, workspace) for sentence in sentences]
         document = np.mean(np.stack(vectors, axis=0), axis=0)
         scores = [_cosine(vector, document) for vector in vectors]
         chosen = sorted(range(len(sentences)), key=lambda index: scores[index], reverse=True)[:max_sentences]
@@ -403,6 +403,14 @@ def _attention(
     probs = probs / probs.sum(axis=-1, keepdims=True)
     mixed = np.matmul(probs, value).transpose(1, 0, 2).reshape(seq, width)
     return (mixed @ out_weight.T + out_bias).astype(np.float32)
+
+
+def _embed_for_rank(model: "MiniLM", text: str, workspace) -> np.ndarray:
+    if workspace is not None:
+        from arcmagickian.nn.embed_cache import cached_embed
+
+        return cached_embed(workspace, model, text)
+    return model.embed_text(text)
 
 
 def _cosine(left: np.ndarray, right: np.ndarray) -> float:

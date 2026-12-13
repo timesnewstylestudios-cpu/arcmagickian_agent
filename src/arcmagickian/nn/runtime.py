@@ -61,7 +61,7 @@ def neural_summary(workspace: Workspace, text: str) -> tuple[str, str] | None:
     from arcmagickian.nn.finetune import load_tune, rank_sentences
 
     tune = load_tune(workspace)
-    summary = rank_sentences(model, text, tune)
+    summary = rank_sentences(model, text, tune, workspace=workspace)
     if not summary:
         return None
     if tune is not None and tune.hidden == model.config.hidden_size:
