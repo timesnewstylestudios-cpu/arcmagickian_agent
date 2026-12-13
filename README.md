@@ -248,6 +248,32 @@ arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --
 
 The spec travels as a `pipeline` wire message. The receiver runs every step in its own workspace and replies with `pipeline_result`.
 
+## LAN, RNode, and trust
+
+Loopback stays the default. Two PCs on the same LAN opt in:
+
+```bat
+arcmagickian run node --workspace .\hub --listen 0.0.0.0:4242 --allow-remote
+arcmagickian run agent --workspace .\research --name research1 --role research --hub 192.168.1.20:4242 --allow-remote
+```
+
+An RNode block is written only when you pass `--rnode`, and it stays `enabled = No` until `--enable-rnode`. That keeps a missing radio from being opened.
+
+```bat
+arcmagickian run node --workspace .\hub --listen 127.0.0.1:4242 --rnode COM3 --rnode-frequency 915000000
+arcmagickian run node --workspace .\hub --listen 127.0.0.1:4242 --rnode COM3 --enable-rnode
+```
+
+The trust list is off by default, so every identity is accepted. When you enable it, announces and links whose destination hash is not listed are dropped, including peers whose identity is not known yet.
+
+```bat
+arcmagickian trust --workspace .\hub --add 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff --enable
+arcmagickian trust --workspace .\hub --show
+arcmagickian trust --workspace .\hub --disable
+```
+
+Put the hub hash and each agent hash in the list on every machine that has the list enabled. `run node` prints `destination=` when it starts; that 32-byte hex value is the hash.
+
 ## How to add a niche
 
 1. Add a value to `AgentRole` and `TaskKind` in `src/arcmagickian/models/roles.py`, and map the kind in `ROLE_FOR_KIND`.

@@ -18,7 +18,7 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
     run = sub.add_parser(
         "run",
         help="Run a Reticulum hub, an agent, or send one message.",
-        description="Local mesh over TCP loopback. No radio configuration.",
+        description="Local mesh over TCP loopback. LAN and RNode are opt-in.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     run.example = "arcmagickian run node --workspace ./ws --listen 127.0.0.1:4242"
@@ -39,6 +39,7 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
         help="Allow a listen address that is not 127.0.0.1 or localhost.",
     )
     node.add_argument("--announce-interval", type=float, default=8.0, help="Seconds between announces.")
+    _rnode_flags(node)
     node.set_defaults(func=cmd_node)
     node.epilog = "Examples:\n  arcmagickian run node --workspace ./ws --listen 127.0.0.1:4242"
 
@@ -57,8 +58,29 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
     agent.add_argument("--hub-hash", default="", help="Hub destination hash when you already know it.")
     agent.add_argument("--allow-remote", action="store_true", help="Allow a hub that is not on loopback.")
     agent.add_argument("--announce-interval", type=float, default=8.0)
+    _rnode_flags(agent)
     agent.set_defaults(func=cmd_agent)
     agent.epilog = "Examples:\n  " + agent.example
+
+    trust = sub.add_parser(
+        "trust",
+        help="Show or edit the Reticulum identity allowlist.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    trust.example = "arcmagickian trust --workspace ./ws --show"
+    trust.add_argument("--workspace", required=True)
+    trust.add_argument("--show", action="store_true", help="Print the allowlist.")
+    trust.add_argument("--enable", action="store_true", help="Reject identities that are not listed.")
+    trust.add_argument("--disable", action="store_true", help="Accept every identity. This is the default.")
+    trust.add_argument("--add", default="", help="64 hex character identity hash to trust.")
+    trust.set_defaults(func=cmd_trust)
+    trust.epilog = (
+        "Examples:\n"
+        "  arcmagickian trust --workspace ./ws --show\n"
+        "  arcmagickian trust --workspace ./ws --add "
+        "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff --enable\n"
+        "  arcmagickian trust --workspace ./ws --disable"
+    )
 
     send = commands.add_parser(
         "send",
@@ -89,6 +111,26 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
         "  arcmagickian run send --workspace ./ws --name client --hub 127.0.0.1:4242 "
         "--to research1 --task-kind research --text \"summarise this\""
     )
+
+
+def _rnode_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--rnode",
+        default="",
+        help="Serial port for an RNode, such as COM3. Written disabled unless --enable-rnode is set.",
+    )
+    parser.add_argument("--rnode-frequency", type=int, default=915000000, help="Hz. Default 915000000.")
+    parser.add_argument("--enable-rnode", action="store_true", help="Open the RNode. Leave this off until a radio is attached.")
+
+
+def _rnode_kwargs(args: argparse.Namespace) -> dict:
+    if args.enable_rnode and not args.rnode:
+        raise MeshError("pass --rnode with a serial port when using --enable-rnode. Example: --rnode COM3")
+    return {
+        "rnode_port": args.rnode or None,
+        "rnode_enabled": bool(args.enable_rnode),
+        "rnode_frequency": args.rnode_frequency,
+    }
 
 
 def _workspace(parser: argparse.ArgumentParser) -> None:
@@ -123,6 +165,7 @@ def cmd_node(args: argparse.Namespace) -> int:
         role=AgentRole.coordinator,
         endpoint=_endpoint_from_args(args, listen=True),
         announce_interval=args.announce_interval,
+        **_rnode_kwargs(args),
     )
     node.start()
     where = f"{args.listen}"
@@ -150,6 +193,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
         endpoint=_endpoint_from_args(args, listen=False),
         announce_interval=args.announce_interval,
         hub_hash=args.hub_hash,
+        **_rnode_kwargs(args),
     )
     node.start()
     print(
@@ -160,6 +204,34 @@ def cmd_agent(args: argparse.Namespace) -> int:
         return node.serve(message_handler(node))
     except KeyboardInterrupt:
         return 0
+
+
+def cmd_trust(args: argparse.Namespace) -> int:
+    from arcmagickian.errors import ValidationFailure
+    from arcmagickian.mesh.trust import allow_identity, load_trust, set_enabled
+
+    if args.enable and args.disable:
+        raise MeshError("pass only one of --enable and --disable")
+    workspace = _open(args.workspace)
+    try:
+        if args.add:
+            trust = allow_identity(workspace, args.add, enabled=True if args.enable else None)
+            if args.disable:
+                trust = set_enabled(workspace, False)
+        elif args.enable:
+            trust = set_enabled(workspace, True)
+        elif args.disable:
+            trust = set_enabled(workspace, False)
+        else:
+            trust = load_trust(workspace)
+    except ValidationFailure as exc:
+        raise MeshError(str(exc)) from exc
+    print(f"enabled: {str(trust.enabled).lower()}")
+    print(f"identities: {len(trust.identities)}")
+    for item in trust.identities:
+        print(f"hash: {item}")
+    print("path: .arcmagickian/trust.json")
+    return 0
 
 
 def cmd_send(args: argparse.Namespace) -> int:

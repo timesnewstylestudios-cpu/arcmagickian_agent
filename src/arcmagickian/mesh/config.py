@@ -1,4 +1,4 @@
-"""Write a Reticulum config that talks over TCP loopback and nothing else."""
+"""Write a Reticulum config. Loopback TCP is the default. Radio is opt-in."""
 
 from __future__ import annotations
 
@@ -46,8 +46,20 @@ def render_config(
     transport: bool,
     listen: tuple[str, int] | None = None,
     hub: tuple[str, int] | None = None,
+    rnode_port: str | None = None,
+    rnode_enabled: bool = False,
+    rnode_frequency: int = 915000000,
+    rnode_bandwidth: int = 125000,
+    rnode_txpower: int = 7,
+    rnode_spreading: int = 8,
+    rnode_codingrate: int = 5,
 ) -> str:
-    """Return a Reticulum config file body."""
+    """Return a Reticulum config file body.
+
+    An RNode block is included only when ``rnode_port`` is set. It stays
+    ``enabled = No`` unless ``rnode_enabled`` is true, so a missing radio
+    does not get opened.
+    """
 
     if (listen is None) == (hub is None):
         raise MeshError("a node is either a loopback hub or a client of a hub")
@@ -82,6 +94,25 @@ def render_config(
                 "    enabled = Yes",
                 f"    target_host = {host}",
                 f"    target_port = {port}",
+                "",
+            ]
+        )
+    if rnode_port:
+        if rnode_frequency < 1 or rnode_txpower < 0 or rnode_txpower > 17:
+            raise MeshError("RNode frequency and txpower are out of range")
+        if rnode_spreading < 5 or rnode_spreading > 12 or rnode_codingrate not in {5, 6, 7, 8}:
+            raise MeshError("RNode spreading factor must be 5-12 and coding rate 5-8")
+        lines.extend(
+            [
+                "  [[RNode LoRa]]",
+                "    type = RNodeInterface",
+                f"    enabled = {'Yes' if rnode_enabled else 'No'}",
+                f"    port = {rnode_port}",
+                f"    frequency = {rnode_frequency}",
+                f"    bandwidth = {rnode_bandwidth}",
+                f"    txpower = {rnode_txpower}",
+                f"    spreadingfactor = {rnode_spreading}",
+                f"    codingrate = {rnode_codingrate}",
                 "",
             ]
         )
