@@ -23,7 +23,7 @@ from arcmagickian.models.tools import ScrapeDocument, ScrapeRequest
 from arcmagickian.textutil import normalize_space
 from arcmagickian.workspace import Workspace
 
-DEFAULT_USER_AGENT = "arcmagickian/0.1 (local research agent)"
+DEFAULT_USER_AGENT = "arcmagickian/0.2 (local research agent)"
 _SLUG = re.compile(r"[^A-Za-z0-9._-]+")
 
 
