@@ -118,6 +118,28 @@ arcmagickian file read --workspace .\ws --path ..\secret.txt
 arcmagickian file read --workspace .\ws --path C:\Windows\win.ini
 ```
 
+## Optional Cython
+
+The pure-Python tokeniser, whitespace cleaner, and cosine are the default. A compiled extension is used only when it imports and `ARCMAGICKIAN_DISABLE_CYTHON` is unset. The build does not pass `-mavx` or `/arch:AVX`.
+
+On Windows, install the **Desktop development with C++** workload from the Visual Studio Build Tools, then from the **x64 Native Tools** prompt:
+
+```bat
+.venv\Scripts\activate
+python -m pip install "cython>=3"
+set ARCMAGICKIAN_BUILD_CYTHON=1
+python -m pip install -e ".[speed]" --no-build-isolation
+```
+
+Skip this if you do not have the compiler. `arcmagickian cpu` and the agents still run. On the N4020, leave the flag unset unless you are compiling on that PC: a wheel built on a newer CPU with "native" architecture can contain AVX and will crash here. This repository's build does not request that architecture.
+
+Linux:
+
+```bash
+python -m pip install "cython>=3"
+ARCMAGICKIAN_BUILD_CYTHON=1 python -m pip install -e ".[speed]" --no-build-isolation
+```
+
 ## Linux setup
 
 ```bash
