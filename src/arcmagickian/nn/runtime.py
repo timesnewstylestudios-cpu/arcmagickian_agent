@@ -31,17 +31,39 @@ def load_minilm(workspace: Workspace) -> "MiniLM | None":
     return load_int8(directory)
 
 
-def neural_summary(workspace: Workspace, text: str) -> tuple[str, str] | None:
-    """Return ``(summary, backend)`` when the encoder is installed."""
+def load_active_encoder(workspace: Workspace) -> tuple["MiniLM", str] | None:
+    """Student when one is installed, unless ``ARCMAGICKIAN_ENCODER=teacher``."""
 
-    model = load_minilm(workspace)
-    if model is None:
+    import os
+
+    choice = os.environ.get("ARCMAGICKIAN_ENCODER", "auto").strip().lower() or "auto"
+    if choice not in {"auto", "teacher", "student"}:
+        choice = "auto"
+    if choice != "teacher":
+        from arcmagickian.nn.distill import load_student
+
+        student = load_student(workspace)
+        if student is not None:
+            return student, "minilm-student"
+    teacher = load_minilm(workspace)
+    if teacher is None:
         return None
+    return teacher, "minilm"
+
+
+def neural_summary(workspace: Workspace, text: str) -> tuple[str, str] | None:
+    """Return ``(summary, backend)`` when an encoder is installed."""
+
+    found = load_active_encoder(workspace)
+    if found is None:
+        return None
+    model, name = found
     from arcmagickian.nn.finetune import load_tune, rank_sentences
 
     tune = load_tune(workspace)
     summary = rank_sentences(model, text, tune)
     if not summary:
         return None
-    backend = "minilm-head" if tune is not None and tune.hidden == model.config.hidden_size else "minilm"
-    return summary, backend
+    if tune is not None and tune.hidden == model.config.hidden_size:
+        name = f"{name}-head"
+    return summary, name
