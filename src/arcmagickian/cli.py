@@ -141,6 +141,7 @@ def _parser() -> ArcParser:
         '  arcmagickian file save --workspace ./ws --path notes/a.txt --text "hello" --dry-run'
     )
     from arcmagickian.agents.pipeline import register_pipeline
+    from arcmagickian.gui.app import register_gui
     from arcmagickian.search.index import register_search
     from arcmagickian.feedback import register_feedback
     from arcmagickian.mesh.cli import register_mesh
@@ -151,6 +152,7 @@ def _parser() -> ArcParser:
     register_feedback(sub)
     register_pipeline(sub)
     register_search(sub)
+    register_gui(sub)
     return parser
 
 
