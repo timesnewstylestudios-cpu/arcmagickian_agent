@@ -131,11 +131,16 @@ def cmd_download(args: argparse.Namespace) -> int:
     destination = user_path(workspace, args.niche)
     canonical = (dumps(checkpoint) + "\n").encode("utf-8")
     digest = sha256(canonical)
-    existing = destination.read_bytes() if destination.is_file() else b""
-    if existing and sha256(existing) == digest:
+    existing_model = None
+    if destination.is_file():
+        try:
+            existing_model = parse_checkpoint(destination.read_bytes().replace(b"\r\n", b"\n"))
+        except ValidationFailure:
+            existing_model = None
+    if existing_model is not None and existing_model.model_dump() == checkpoint.model_dump():
         print(f"path: .arcmagickian/checkpoints/{args.niche}.json")
         print("status: present")
-        print(f"sha256: {sha256(existing)}")
+        print(f"sha256: {sha256(destination.read_bytes())}")
         return 0
     if args.dry_run:
         print(f"path: .arcmagickian/checkpoints/{args.niche}.json")
