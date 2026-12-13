@@ -125,18 +125,27 @@ class MiniLM:
         mask = np.asarray(attention_mask, dtype=np.float32).reshape(-1)
         if ids.shape[0] != mask.shape[0]:
             raise ValueError("input_ids and attention_mask must have the same length")
-        positions = np.arange(ids.shape[0], dtype=np.int64)
-        if int(positions[-1]) >= config.max_position_embeddings:
+        if ids.shape[0] > config.max_position_embeddings:
             raise ValueError("sequence is longer than max_position_embeddings")
-        hidden = self._embed(ids, positions)
-        for layer in range(config.num_layers):
-            hidden = self._layer(hidden, mask, layer, lora if layer == config.num_layers - 1 else None)
+        hidden = self.prefix_states(ids, mask)
+        hidden = self._layer(hidden, mask, config.num_layers - 1, lora)
         denom = float(mask.sum())
         if denom <= 0:
             pooled = np.zeros((config.hidden_size,), dtype=np.float32)
         else:
             pooled = (hidden * mask[:, None]).sum(axis=0) / np.float32(denom)
         return hidden, pooled.astype(np.float32)
+
+    def prefix_states(self, input_ids: np.ndarray, attention_mask: np.ndarray) -> np.ndarray:
+        """States entering the last layer. Earlier layers stay frozen during a LoRA step."""
+
+        ids = np.asarray(input_ids, dtype=np.int64).reshape(-1)
+        mask = np.asarray(attention_mask, dtype=np.float32).reshape(-1)
+        positions = np.arange(ids.shape[0], dtype=np.int64)
+        hidden = self._embed(ids, positions)
+        for layer in range(self.config.num_layers - 1):
+            hidden = self._layer(hidden, mask, layer, None)
+        return hidden
 
     def _matrix(self, name: str) -> np.ndarray:
         """Dequantize one tensor. The int8 copy stays; the float32 matrix is temporary."""

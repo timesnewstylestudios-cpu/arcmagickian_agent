@@ -35,12 +35,24 @@ def register_train(sub: argparse._SubParsersAction) -> None:
     train_cmd.add_argument("--epochs", type=int, default=3, help="Target epoch count (default: 3).")
     train_cmd.add_argument("--resume", action="store_true", help="Continue the workspace checkpoint until --epochs.")
     train_cmd.add_argument("--from-scratch", action="store_true", help="Ignore bundled and saved weights.")
+    train_cmd.add_argument(
+        "--neural",
+        action="store_true",
+        help="Fine-tune a MiniLM sentence head on the research JSONL. Requires installed weights.",
+    )
+    train_cmd.add_argument(
+        "--lora",
+        action="store_true",
+        help="With --neural, also train rank-4 LoRA on the last layer query and value.",
+    )
     train_cmd.set_defaults(func=cmd_train)
     train_cmd.epilog = (
         "Examples:\n"
         "  arcmagickian train --niche sorter --data train.jsonl --workspace ./ws --epochs 3\n"
         "  arcmagickian train --niche research --data sum.jsonl --workspace ./ws --epochs 5 --resume\n"
-        "  arcmagickian train --niche sorter --data train.jsonl --workspace ./ws --epochs 3 --from-scratch"
+        "  arcmagickian train --niche sorter --data train.jsonl --workspace ./ws --epochs 3 --from-scratch\n"
+        "  arcmagickian train --niche research --data sum.jsonl --workspace ./ws --epochs 2 --neural\n"
+        "  arcmagickian train --niche research --data sum.jsonl --workspace ./ws --epochs 2 --neural --lora --resume"
     )
 
     eval_cmd = sub.add_parser(
@@ -92,6 +104,28 @@ def cmd_train(args: argparse.Namespace) -> int:
         raise ValidationFailure("pass only one of --resume and --from-scratch")
     workspace = Workspace(args.workspace)
     rows = read_jsonl(Path(args.data))
+    if args.neural or args.lora:
+        if args.niche != "research":
+            raise ValidationFailure(
+                "--neural trains the research sentence head. "
+                "Example: arcmagickian train --niche research --data sum.jsonl --workspace ./ws --epochs 2 --neural"
+            )
+        from arcmagickian.nn.finetune import train_minilm
+
+        tune = train_minilm(
+            workspace,
+            rows,
+            epochs=args.epochs,
+            resume=args.resume,
+            from_scratch=args.from_scratch,
+            lora=args.lora,
+        )
+        print("niche: research")
+        print(f"epoch: {tune.epoch}")
+        print(f"step: {tune.step}")
+        print(f"lora: {tune.rank}")
+        print("path: .arcmagickian/checkpoints/minilm.json")
+        return 0
     checkpoint = train(
         args.niche,
         rows,

@@ -265,6 +265,13 @@ arcmagickian download-weights --workspace .\ws --model minilm-l6-v2 --from-file 
 
 The first command prints the pinned Hugging Face revision and does not open a connection. The second downloads `config.json`, `vocab.txt`, and `model.safetensors` into `.arcmagickian/cache/hf/<revision>/`, checks each SHA-256 and byte size, and converts them to int8 under `.arcmagickian/weights/minilm/`. `--from-file` points at a directory with those three files and checks the same checksums. A mismatch deletes the partial download and does not install. Running the command again when the revision is already installed prints `status: present`. Conversion holds the 90 MB float file plus about 23 MB of int8 weights, which is a small fraction of 4 GB. The licence is Apache-2.0.
 
+```bat
+arcmagickian train --niche research --data sum.jsonl --workspace .\ws --epochs 2 --neural
+arcmagickian train --niche research --data sum.jsonl --workspace .\ws --epochs 2 --neural --lora --resume
+```
+
+`--neural` freezes the encoder and trains a linear head on the mean-pooled vector. `--lora` also trains rank-4 adapters on the last layer's query and value. The head and adapters are saved to `.arcmagickian/checkpoints/minilm.json` with an atomic replace. `--resume` continues from the saved epoch and replays the JSONL, so an interrupted epoch is repeated rather than half-applied. The four-weight ranker is unchanged when you omit `--neural`. A page of sentences encodes once per sentence, so on the N4020 leave this for a small JSONL.
+
 JSONL fields:
 
 ```json
