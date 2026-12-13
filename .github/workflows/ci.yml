@@ -12,8 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install
-        run: python -m pip install -U pip && python -m pip install -e ".[dev]"
+      - name: Install and build Cython without AVX flags
+        run: |
+          python -m pip install -U pip setuptools wheel "cython>=3"
+          ARCMAGICKIAN_BUILD_CYTHON=1 python -m pip install -e ".[dev,speed]" --no-build-isolation
       - name: Test
         run: python -m pytest
 

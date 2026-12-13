@@ -79,6 +79,7 @@ class MeshNode:
         endpoint: Endpoint,
         announce_interval: float = 8.0,
         prefer_link: bool = False,
+        hub_hash: str | None = None,
     ) -> None:
         if not name:
             raise MeshError("node name is required")
@@ -89,6 +90,7 @@ class MeshNode:
         self.endpoint = endpoint
         self.announce_interval = announce_interval
         self.prefer_link = prefer_link
+        self.hub_hash = (hub_hash or "").strip().lower()
         self._inbox: queue.Queue[WireMessage] = queue.Queue()
         self._forward: list[WireMessage] = []
         self._peers: dict[str, Peer] = {}
@@ -133,7 +135,8 @@ class MeshNode:
         self.destination_hex = destination.hash.hex()
         self._started = True
         if not self.endpoint.is_hub:
-            self._wait_until_online(15)
+            self._wait_until_online(20)
+            self._wait_for_hub_link(12)
         self.announce()
         threading.Thread(target=self._warmup_announces, daemon=True).start()
         self._interface_count = len(RNS.Transport.interfaces)
@@ -150,11 +153,36 @@ class MeshNode:
             "Example: arcmagickian run node --workspace ./hub --listen 127.0.0.1:4242"
         )
 
+    def _wait_for_hub_link(self, timeout: float) -> None:
+        """Open a link and send one hello so the hub can forward without an announce."""
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self._remember_hub_hash()
+            self._open_hub_link()
+            link = self._hub_link
+            if link is not None and link.status == RNS.Link.ACTIVE and self._introduce():
+                time.sleep(0.2)
+                self._introduce()
+                return
+            time.sleep(0.5)
+
+    def _introduce(self) -> bool:
+        if self._hub_link is None:
+            return False
+        hello = WireMessage(
+            msg_id=hashlib.sha256(f"hello-{self.name}".encode("utf-8")).hexdigest()[:16],
+            sender=self.name,
+            recipient="hub",
+            kind="ping",
+        )
+        return self._send_on(self._hub_link, hello)
+
     def _warmup_announces(self) -> None:
         """Repeat the first announces. The TCP session may still be coming up."""
 
-        for _ in range(6):
-            time.sleep(0.5)
+        for _ in range(4):
+            time.sleep(1.1)
             if not self._started:
                 return
             try:
@@ -219,25 +247,15 @@ class MeshNode:
         recipient = message.recipient
         if not recipient:
             return False
-        if self.prefer_link and self.role is not AgentRole.coordinator:
+        if not self.endpoint.is_hub:
             self._open_hub_link()
             link = self._hub_link
             if link is not None and link.status == RNS.Link.ACTIVE:
                 return self._send_on(link, message)
-            if self._send_to_name(recipient, message):
-                return True
-            coordinator = next((peer for peer in self.peers() if peer.role is AgentRole.coordinator), None)
-            if coordinator is not None and recipient != coordinator.name:
-                return self._send_to_name(coordinator.name, message)
-            return False
-        if self.role is AgentRole.coordinator:
-            link = self._links_by_sender.get(recipient)
-            if link is not None and getattr(link, "status", None) == RNS.Link.ACTIVE:
-                return self._send_on(link, message)
             return self._send_to_name(recipient, message)
-        coordinator = next((peer for peer in self.peers() if peer.role is AgentRole.coordinator), None)
-        if coordinator is not None and recipient != coordinator.name:
-            return self._send_to_name(coordinator.name, message)
+        link = self._links_by_sender.get(recipient)
+        if link is not None and getattr(link, "status", None) == RNS.Link.ACTIVE:
+            return self._send_on(link, message)
         return self._send_to_name(recipient, message)
 
     def serve(self, handler, *, seconds: float | None = None) -> int:
@@ -322,9 +340,36 @@ class MeshNode:
                 return False
         return True
 
+    def _remember_hub_hash(self) -> None:
+        """Request a path when the hub hash is already known, without waiting for its announce."""
+
+        if len(self.hub_hash) != 32:
+            return
+        try:
+            raw = bytes.fromhex(self.hub_hash)
+        except ValueError:
+            return
+        try:
+            if not RNS.Transport.has_path(raw):
+                RNS.Transport.request_path(raw)
+        except Exception:
+            return
+        if not RNS.Transport.has_path(raw) or RNS.Identity.recall(raw) is None:
+            return
+        with self._lock:
+            if any(peer.role is AgentRole.coordinator for peer in self._peers.values()):
+                return
+            self._peers["hub"] = Peer(
+                name="hub",
+                role=AgentRole.coordinator,
+                destination_hash=raw,
+                seen_at=time.time(),
+            )
+
     def _open_hub_link(self) -> None:
         if self._hub_link is not None and self._hub_link.status != RNS.Link.CLOSED:
             return
+        self._remember_hub_hash()
         coordinator = next((peer for peer in self.peers() if peer.role is AgentRole.coordinator), None)
         if coordinator is None:
             return

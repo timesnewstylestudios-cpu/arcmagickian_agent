@@ -54,6 +54,7 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
     agent.add_argument("--name", required=True, help="Unique agent name.")
     agent.add_argument("--role", required=True, choices=[role.value for role in AgentRole if role is not AgentRole.coordinator])
     agent.add_argument("--hub", required=True, help="Hub host:port.")
+    agent.add_argument("--hub-hash", default="", help="Hub destination hash when you already know it.")
     agent.add_argument("--allow-remote", action="store_true", help="Allow a hub that is not on loopback.")
     agent.add_argument("--announce-interval", type=float, default=8.0)
     agent.set_defaults(func=cmd_agent)
@@ -70,6 +71,7 @@ def register_mesh(sub: argparse._SubParsersAction) -> None:
     _workspace(send)
     send.add_argument("--name", default="client", help="Sender name (default: client).")
     send.add_argument("--hub", required=True, help="Hub host:port.")
+    send.add_argument("--hub-hash", default="", help="Hub destination hash when you already know it.")
     send.add_argument("--to", required=True, help="Recipient agent name.")
     send.add_argument("--allow-remote", action="store_true")
     send.add_argument("--timeout", type=float, default=25.0, help="Seconds to wait for a reply.")
@@ -146,6 +148,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
         role=role,
         endpoint=_endpoint_from_args(args, listen=False),
         announce_interval=args.announce_interval,
+        hub_hash=args.hub_hash,
     )
     node.start()
     print(
@@ -172,6 +175,7 @@ def cmd_send(args: argparse.Namespace) -> int:
         endpoint=_endpoint_from_args(args, listen=False),
         announce_interval=args.announce_interval,
         prefer_link=True,
+        hub_hash=args.hub_hash,
     )
     node.start()
     message = _outgoing(args, node.name)

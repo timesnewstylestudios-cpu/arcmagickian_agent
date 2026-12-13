@@ -181,4 +181,17 @@ def argmax(values: Sequence[Number]) -> int:
 
 
 def cosine(left: Vector, right: Vector) -> float:
+    native = _native_cosine()
+    if native is not None:
+        return float(native(list(left), list(right)))
     return get_backend().cosine(left, right)
+
+
+def _native_cosine():
+    if os.environ.get("ARCMAGICKIAN_DISABLE_CYTHON") == "1":
+        return None
+    try:
+        from arcmagickian import _native_speed as native
+    except ImportError:
+        return None
+    return native.cosine
