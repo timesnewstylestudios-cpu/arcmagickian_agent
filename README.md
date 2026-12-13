@@ -2,7 +2,7 @@
 
 Local specialist agents for a small CPU. They keep every file inside one workspace, validate every message with Pydantic, and are built to run on a machine that does not have AVX.
 
-This repository is the agent suite. The core is configuration models, a workspace jail, scrape and file tools, and a numeric backend that does not need AVX. Agents on one PC find each other through a Reticulum TCP hub on `127.0.0.1`. Specialist behaviour beyond accepting a task is the next slice. The hardware rules below already apply, so a Celeron N4020 can install this release without crashing on import.
+This repository is the agent suite. The core is configuration models, a workspace jail, scrape and file tools, and a numeric backend that does not need AVX. Agents on one PC find each other through a Reticulum TCP hub on `127.0.0.1`. Four specialists answer tasks with extractive summaries, Python review suggestions, file categories, and regex field extraction. They work before any training. The hardware rules below already apply, so a Celeron N4020 can install this release without crashing on import.
 
 ## Hardware
 
@@ -48,7 +48,7 @@ flowchart TD
   coord --> extract[Extractor]
 ```
 
-The CLI, Pydantic models, jail, tools, backend switch, and Reticulum hub are in place. A running agent accepts a task and reports its size. Niche behaviour (summary, review, sorting, extraction) is the next slice and will use these same models.
+The CLI, Pydantic models, jail, tools, backend switch, Reticulum hub, and the four specialists are in place. Training from your own JSONL files is the next slice. Until then, every specialist uses the fast fallback below.
 
 | Piece | Role |
 | --- | --- |
@@ -165,7 +165,7 @@ arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --
 
 `run node` is the coordinator. It is the only process that opens the TCP port. `run send` addresses the specialist by name and keeps a Reticulum link to the hub, so the reply has a way back even before the hub has announced that sender. The hub forwards the task to the specialist. Messages are Pydantic `WireMessage` values, split into frames that fit inside a Reticulum packet.
 
-A task is accepted and the reply reports how many bytes arrived. That is the mesh check. The research, review, sort, and extract behaviours are not in this process yet.
+A research agent summarises the text. A code-review agent returns suggestions and does not change the file. A sorter writes `sort_report.json` and moves files only when the task sets `apply`. An extractor returns emails, URLs, dates, amounts, and markdown headings.
 
 ```bat
 arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to research1 --task-kind research --text "hello from the hub"
@@ -193,16 +193,33 @@ Task kinds: `research`, `code_review`, `sort`, `extract`. The coordinator map li
 
 Wire messages are `WireMessage` JSON. `load_wire` rejects unknown fields, the wrong body for the message kind, and payloads over 256 KB.
 
-## How to add a tool or a niche
+## Specialists
 
-A new tool is a Pydantic request model plus a function that receives a `Workspace` and never builds a path with string concatenation.
+| Role | Task kind | What it does before any training |
+| --- | --- | --- |
+| `research` | `research` | Extractive summary. Sentences that share the document's repeated words are kept, in original order. A URL is scraped first. The summary is saved under `notes/`. |
+| `code_review` | `code_review` | Parses Python with `ast` and suggests changes: nested loops, `+=` in a loop, `range(len(...))`, bare `except`, swallowed exceptions, unused imports, functions of 40 lines or more. It does not write the file. |
+| `sorter` | `sort` | Labels files `code`, `document`, `data`, `image`, `archive`, or `other` from the extension and a keyword sample. Writes `sort_report.json`. Moves files under `sorted/<category>/` only when the task has `apply` set. Eight or more files are classified on two processes. |
+| `extractor` | `extract` | Pulls emails, URLs, dates, money amounts, and markdown headings with regular expressions. |
 
-1. Add the request model in `src/arcmagickian/models/tools.py` with `extra="forbid"`.
-2. Implement the tool so every path goes through `Workspace.resolve`, `read_text`, or `write_text`.
-3. Register the name on `ToolName` and dispatch it from `arcmagickian.tools.execute_tool`.
-4. Add a CLI subcommand with `--help` examples, and a test that a `../` path and an outside symlink fail.
+The coordinator (`run node`) forwards a task to a connected agent of the matching role. If none is connected, it runs the task itself.
 
-A new specialist, once the agent runner is in place, adds a value to `AgentRole` and `TaskKind`, a branch in `ROLE_FOR_KIND`, and a function from `TaskSpec` to `TaskResult`. The code-review role must not call `file.save` on the user's source. Sorting that moves files must stay off unless the caller passes an explicit apply flag.
+```bat
+arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to research1 --task-kind research --text "Cats sleep. Cats hunt at dusk. A short note."
+arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to review1 --task-kind code_review --text "import sys\n\ndef f(xs):\n    for i in range(len(xs)):\n        s += xs[i]\n"
+```
+
+Start `review1` with `--role code_review`. The reply's `suggestions` list is the review. The source file is unchanged.
+
+## How to add a niche
+
+1. Add a value to `AgentRole` and `TaskKind` in `src/arcmagickian/models/roles.py`, and map the kind in `ROLE_FOR_KIND`.
+2. Write a function `(workspace, task, agent) -> TaskResult` that only touches paths through `Workspace`.
+3. Call it from `run_task` in `src/arcmagickian/agents/tasks.py`.
+4. Add a fallback that works with no checkpoint, then a JSONL trainer if the niche should learn.
+5. Add a test that a `../` path fails, and that the agent does not write user source unless the task sets an explicit apply flag.
+
+A new tool is a Pydantic request model with `extra="forbid"`, a `Workspace`-only implementation, a `ToolName`, and a branch in `execute_tool`. Give the CLI subcommand an example in `--help`.
 
 ## Tests and CI
 

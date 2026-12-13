@@ -57,6 +57,31 @@ class Workspace:
         self._require_inside(final, "path escapes workspace")
         return final
 
+    def read_prefix(self, user_path: str, limit: int = 4096, *, allow_private: bool = False) -> bytes:
+        path = self.resolve(user_path, allow_private=allow_private)
+        if not path.is_file():
+            raise SandboxError(f"not a file: {user_path}")
+        with path.open("rb") as handle:
+            return handle.read(limit)
+
+    def remove(self, user_path: str) -> None:
+        """Delete one file inside the workspace. Symlinks are unlinked, not their targets, when the link itself is inside."""
+
+        parts = self._parts(user_path, allow_private=False)
+        if not parts:
+            raise SandboxError("refusing to delete the workspace")
+        lexical = self.root.joinpath(*parts)
+        if lexical.is_symlink():
+            self._require_inside(Path(os.path.realpath(lexical)), "symlink escapes workspace")
+            lexical.unlink()
+            return
+        path = self.resolve(user_path)
+        if path == self.root or path == self.root.resolve():
+            raise SandboxError("refusing to delete the workspace")
+        if not path.is_file():
+            raise SandboxError(f"not a file: {user_path}")
+        path.unlink()
+
     def read_text(self, user_path: str, *, allow_private: bool = False) -> str:
         path = self.resolve(user_path, allow_private=allow_private)
         if not path.is_file():

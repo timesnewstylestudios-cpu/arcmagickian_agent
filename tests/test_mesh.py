@@ -136,9 +136,9 @@ def test_hub_forwards_a_chunked_task(tmp_path):
         )
         output = completed.stdout + "\n" + completed.stderr
         assert completed.returncode == 0, output + "\nHUB:\n" + "".join(node_lines) + "\nAGENT:\n" + "".join(agent_lines)
-        assert "bytes: 2500" in completed.stdout
         assert "sender: research1" in completed.stdout
         assert "ok: true" in completed.stdout
+        assert "summary: " in completed.stdout
     finally:
         if agent is not None:
             _stop(agent)
