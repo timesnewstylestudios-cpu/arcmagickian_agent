@@ -13,6 +13,17 @@ def execute_tool(workspace: Workspace, call: ToolCall, **scrape_kwargs: object) 
         return execute_file_tool(workspace, call)
     if call.name == "web.scrape":
         return execute_scrape_tool(workspace, call.id, call.arguments, **scrape_kwargs)
+    if call.name == "workspace.search":
+        from arcmagickian.search.index import search
+
+        query = str(call.arguments.get("query", ""))
+        limit = int(call.arguments.get("limit", 5))
+        try:
+            hits = search(workspace, query, limit=limit, rebuild=bool(call.arguments.get("rebuild", False)))
+        except (ToolError, ValueError) as exc:
+            return ToolResultModel(call_id=call.id, ok=False, error=str(exc))
+        lines = [f"{hit['path']} {hit['score']:.4f}" for hit in hits]
+        return ToolResultModel(call_id=call.id, ok=True, content="\n".join(lines), data={"hits": hits})
     return ToolResultModel(call_id=call.id, ok=False, error=f"unknown tool {call.name}")
 
 

@@ -275,8 +275,12 @@ class Scraper:
         else:
             decoded = _decode(body, content_type)
             kind = content_type.lower()
+            article = ""
             if "html" in kind or decoded.lstrip()[:1] == "<":
                 title, text, headings = html_to_text(decoded)
+                from arcmagickian.read.article import article_text
+
+                article = article_text(decoded)
                 saved_html = self.workspace.write_text(
                     f"scrapes/{slug}.html",
                     decoded,
@@ -302,6 +306,7 @@ class Scraper:
                 content_type=content_type,
                 title=title,
                 text=text,
+                article=article,
                 headings=headings,
                 saved_html=saved_html,
                 saved_text=saved_text,

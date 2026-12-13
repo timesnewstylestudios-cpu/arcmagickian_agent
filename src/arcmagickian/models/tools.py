@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ToolName = Literal["web.scrape", "file.read", "file.save"]
+ToolName = Literal["web.scrape", "file.read", "file.save", "workspace.search"]
 
 
 class ToolCall(BaseModel):
@@ -59,6 +59,7 @@ class ScrapeDocument(BaseModel):
     content_type: str = ""
     title: str = ""
     text: str = ""
+    article: str = ""
     headings: list[str] = Field(default_factory=list)
     saved_html: str | None = None
     saved_text: str | None = None
