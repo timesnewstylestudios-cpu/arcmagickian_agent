@@ -24,6 +24,7 @@ dependencies = [
   "httpx>=0.27",
   "selectolax>=1.0,<2",
   "numpy>=1.26",
+  "rns>=1.6,<2",
 ]
 
 [project.optional-dependencies]

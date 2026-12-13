@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from arcmagickian import __version__
 from arcmagickian.cpu import cpu_report
-from arcmagickian.errors import ArcError, SandboxError, ToolError
+from arcmagickian.errors import ArcError, MeshError, SandboxError, ToolError
 from arcmagickian.models import AgentConfig, FileReadRequest, FileSaveRequest, ScrapeRequest
 from arcmagickian.tools.files import read_file, save_file
 from arcmagickian.tools.scrape import Scraper
@@ -140,6 +140,9 @@ def _parser() -> ArcParser:
         "  arcmagickian file save --workspace ./ws --path notes/a.txt --stdin --overwrite\n"
         '  arcmagickian file save --workspace ./ws --path notes/a.txt --text "hello" --dry-run'
     )
+    from arcmagickian.mesh.cli import register_mesh
+
+    register_mesh(sub)
     return parser
 
 
@@ -254,6 +257,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
+    except MeshError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     except SandboxError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         print("Paths must stay inside --workspace. Example:", file=sys.stderr)

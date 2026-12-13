@@ -2,7 +2,7 @@
 
 Local specialist agents for a small CPU. They keep every file inside one workspace, validate every message with Pydantic, and are built to run on a machine that does not have AVX.
 
-This repository is the agent suite. Release 0.1 is the core: configuration models, the workspace jail, the scrape and file tools, and the numeric backend switch. Reticulum messaging, the four specialists, training, and the optional Cython extensions land in the following changes. The hardware rules below already apply, so a Celeron N4020 can install this release without crashing on import.
+This repository is the agent suite. The core is configuration models, a workspace jail, scrape and file tools, and a numeric backend that does not need AVX. Agents on one PC find each other through a Reticulum TCP hub on `127.0.0.1`. Specialist behaviour beyond accepting a task is the next slice. The hardware rules below already apply, so a Celeron N4020 can install this release without crashing on import.
 
 ## Hardware
 
@@ -48,7 +48,7 @@ flowchart TD
   coord --> extract[Extractor]
 ```
 
-Release 0.1 implements the CLI, the Pydantic models, the jail, the tools, and the backend switch. The mesh and the specialists are the next slices. They will use the models already in `arcmagickian.models`.
+The CLI, Pydantic models, jail, tools, backend switch, and Reticulum hub are in place. A running agent accepts a task and reports its size. Niche behaviour (summary, review, sorting, extraction) is the next slice and will use these same models.
 
 | Piece | Role |
 | --- | --- |
@@ -144,6 +144,34 @@ arcmagickian file save --workspace ./ws --path notes/a.txt --stdin
 Every command has `--help`, and every `--help` includes an example. Missing flags exit immediately with an example. There is no interactive prompt.
 
 `scrape` only accepts `http` and `https`. It fetches `/robots.txt` first, refuses a disallowed URL, waits `--interval` seconds between requests to the same host, and writes the page under `scrapes/` or `downloads/`. A second scrape of the same URL is served from `.arcmagickian/cache` until you pass `--refresh`.
+
+## Local Reticulum mesh
+
+Agents do not need a radio, a router, or a shared Wi-Fi network. One process listens on loopback and routes. Every other process dials it. Addresses other than `127.0.0.1` and `localhost` are rejected unless you pass `--allow-remote`.
+
+Open three terminals from the activated venv.
+
+```bat
+arcmagickian run node --workspace .\hub --listen 127.0.0.1:4242
+```
+
+```bat
+arcmagickian run agent --workspace .\research --name research1 --role research --hub 127.0.0.1:4242
+```
+
+```bat
+arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to research1 --ping
+```
+
+`run node` is the coordinator. It is the only process that opens the TCP port. `run send` addresses the specialist by name and keeps a Reticulum link to the hub, so the reply has a way back even before the hub has announced that sender. The hub forwards the task to the specialist. Messages are Pydantic `WireMessage` values, split into frames that fit inside a Reticulum packet.
+
+A task is accepted and the reply reports how many bytes arrived. That is the mesh check. The research, review, sort, and extract behaviours are not in this process yet.
+
+```bat
+arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to research1 --task-kind research --text "hello from the hub"
+```
+
+Each node stores its Reticulum identity under `.arcmagickian` inside its own workspace. Running the same command again reuses that identity. Config files are generated. Nothing is written to `%USERPROFILE%\.reticulum` or `~/.reticulum`.
 
 ## Models
 
