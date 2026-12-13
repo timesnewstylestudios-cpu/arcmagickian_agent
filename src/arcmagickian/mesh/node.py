@@ -101,6 +101,7 @@ class MeshNode:
         self._hub_link = None
         self._started = False
         self._next_announce = 0.0
+        self._next_hello = 0.0
         self._interface_count = 0
         self.destination_hex = ""
         self._destination = None
@@ -136,7 +137,7 @@ class MeshNode:
         self._started = True
         if not self.endpoint.is_hub:
             self._wait_until_online(20)
-            self._wait_for_hub_link(12)
+            self._wait_for_hub_link(20)
         self.announce()
         threading.Thread(target=self._warmup_announces, daemon=True).start()
         self._interface_count = len(RNS.Transport.interfaces)
@@ -154,18 +155,19 @@ class MeshNode:
         )
 
     def _wait_for_hub_link(self, timeout: float) -> None:
-        """Open a link and send one hello so the hub can forward without an announce."""
+        """Open a link and repeat the hello. The hub installs its callback slightly later."""
 
         deadline = time.monotonic() + timeout
+        sent = 0
         while time.monotonic() < deadline:
             self._remember_hub_hash()
             self._open_hub_link()
             link = self._hub_link
             if link is not None and link.status == RNS.Link.ACTIVE and self._introduce():
-                time.sleep(0.2)
-                self._introduce()
-                return
-            time.sleep(0.5)
+                sent += 1
+                if sent >= 4:
+                    return
+            time.sleep(0.4)
 
     def _introduce(self) -> bool:
         if self._hub_link is None:
@@ -197,10 +199,18 @@ class MeshNode:
         body = AnnounceBody(name=self.name, role=self.role).pack()
         self._destination.announce(app_data=body)
         self._next_announce = time.monotonic() + self.announce_interval
+        if not self.endpoint.is_hub:
+            self._introduce()
 
     def announce_if_due(self) -> None:
         if time.monotonic() >= self._next_announce:
             self.announce()
+
+    def _hello_if_due(self) -> None:
+        if self.endpoint.is_hub or time.monotonic() < self._next_hello:
+            return
+        if self._introduce():
+            self._next_hello = time.monotonic() + 1.0
 
     def peers(self) -> list[Peer]:
         with self._lock:
@@ -267,6 +277,7 @@ class MeshNode:
         deadline = None if seconds is None else time.monotonic() + seconds
         while deadline is None or time.monotonic() < deadline:
             self.announce_if_due()
+            self._hello_if_due()
             self.flush_forwards()
             timeout = 0.25
             if deadline is not None:

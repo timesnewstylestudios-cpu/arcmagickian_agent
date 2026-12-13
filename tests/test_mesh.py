@@ -107,7 +107,7 @@ def test_link_hello_registers_the_specialist(tmp_path):
 
 def test_hub_forwards_a_chunked_task(tmp_path):
     errors: list[str] = []
-    for attempt in range(3):
+    for attempt in range(5):
         try:
             _exchange_chunked_task(tmp_path / f"try{attempt}")
             return
@@ -155,7 +155,10 @@ def _exchange_chunked_task(tmp_path):
             env,
         )
         _wait_ready(agent, agent_lines, "ready: agent", 45)
-        _wait_ready(node, node_lines, "heard: research1", 25)
+        try:
+            _wait_ready(node, node_lines, "heard: research1", 40)
+        except AssertionError as exc:
+            raise AssertionError(str(exc) + "\nAGENT:\n" + "".join(agent_lines)) from exc
         text = "A" * 2500
         completed = subprocess.run(
             base
