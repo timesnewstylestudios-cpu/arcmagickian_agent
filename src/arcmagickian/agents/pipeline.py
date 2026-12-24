@@ -86,4 +86,11 @@ def run_pipeline(workspace: Workspace, spec: PipelineSpec, *, agent: str) -> Pip
         workspace.write_text(report_path, json.dumps(body, indent=2) + "\n", overwrite=True)
     except (SandboxError, OSError, ValueError) as exc:
         return PipelineResult(id=spec.id, ok=False, steps=done, error=str(exc))
+    from arcmagickian.sigil.errors import SigilError
+    from arcmagickian.sigil.writer import record_pipeline
+
+    try:
+        record_pipeline(workspace, spec.id, agent=agent, ok=True)
+    except (SigilError, OSError, ValueError):
+        pass
     return PipelineResult(id=spec.id, ok=True, steps=done, report_path=report_path)

@@ -38,6 +38,17 @@ def run_task(workspace: Workspace, task: TaskSpec, *, agent: str) -> TaskResult:
         from arcmagickian.memory import remember
 
         remember(workspace, agent, task.text or task.path or "", result.summary)
+    if result.ok:
+        from arcmagickian.sigil.errors import SigilError
+        from arcmagickian.sigil.writer import record_task
+
+        try:
+            written = record_task(workspace, task, result)
+        except (SigilError, OSError, ValueError):
+            written = ""
+        if written:
+            result.data = dict(result.data)
+            result.data["sigil"] = written
     return result
 
 

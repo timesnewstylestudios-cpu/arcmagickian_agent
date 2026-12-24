@@ -35,6 +35,26 @@ def message_handler(node):
                 kind="pipeline_result",
                 pipeline_result=outcome,
             )
+        if message.kind == "sigil" and message.sigil:
+            from arcmagickian.sigil.errors import SigilError
+            from arcmagickian.sigil.writer import SigilWriter
+
+            try:
+                SigilWriter(node.workspace, message.sender).accept_mesh(message.sigil)
+            except (SigilError, ValueError) as exc:
+                return WireMessage(
+                    msg_id=_reply_id(message.msg_id),
+                    sender=node.name,
+                    recipient=message.sender,
+                    kind="error",
+                    error=str(exc),
+                )
+            return WireMessage(
+                msg_id=_reply_id(message.msg_id),
+                sender=node.name,
+                recipient=message.sender,
+                kind="pong",
+            )
         if message.kind != "task" or message.task is None:
             return None
         if node.role is AgentRole.coordinator:
@@ -44,12 +64,18 @@ def message_handler(node):
                 node.queue_forward(forwarded)
                 return None
         result = run_task(node.workspace, message.task, agent=node.name)
+        attached = None
+        if isinstance(result.data, dict):
+            raw = result.data.get("sigil")
+            if isinstance(raw, str) and raw.strip():
+                attached = raw[:8000]
         return WireMessage(
             msg_id=_reply_id(message.msg_id),
             sender=node.name,
             recipient=message.sender,
             kind="result",
             result=result,
+            sigil=attached,
         )
 
     return handle
