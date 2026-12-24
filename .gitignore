@@ -3,6 +3,7 @@ __pycache__/
 *.so
 *.pyd
 src/arcmagickian/_native_speed.c
+src/arcmagickian/_native_sigil.c
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
