@@ -9,7 +9,20 @@ from arcmagickian.models.pipeline import PipelineResult, PipelineSpec
 from arcmagickian.models.roles import AgentRole
 from arcmagickian.models.tasks import TaskResult, TaskSpec
 
-MessageKind = Literal["announce", "task", "result", "pipeline", "pipeline_result", "ping", "pong", "error"]
+MessageKind = Literal[
+    "announce",
+    "task",
+    "result",
+    "pipeline",
+    "pipeline_result",
+    "sigil",
+    "ping",
+    "pong",
+    "error",
+]
+
+# Sigil attachments stay small enough for a 4 GB machine and the wire cap.
+MAX_SIGIL_CHARS = 8000
 
 # Keep announces small. Reticulum carries them inside a single packet.
 MAX_ANNOUNCE_APP_DATA = 160
@@ -58,6 +71,7 @@ class WireMessage(BaseModel):
     pipeline_result: PipelineResult | None = None
     announce: AnnounceBody | None = None
     error: str | None = None
+    sigil: str | None = Field(default=None, max_length=MAX_SIGIL_CHARS)
 
     @model_validator(mode="after")
     def body_matches_kind(self) -> "WireMessage":
@@ -71,8 +85,14 @@ class WireMessage(BaseModel):
             raise ValueError("pipeline_result message requires pipeline_result")
         if self.kind == "announce" and self.announce is None:
             raise ValueError("announce message requires announce")
+        if self.kind == "sigil" and not self.sigil:
+            raise ValueError("sigil message requires sigil")
         if self.kind == "error" and not self.error:
             raise ValueError("error message requires error")
+        if self.sigil:
+            from arcmagickian.sigil import validate_source
+
+            validate_source(self.sigil)
         return self
 
 
