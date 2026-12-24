@@ -149,6 +149,7 @@ def _parser() -> ArcParser:
     from arcmagickian.nlp.abstractive import register_abstractive
     from arcmagickian.train.guard import register_rollback
     from arcmagickian.mesh.cli import register_mesh
+    from arcmagickian.sigil.cli import register_sigil
     from arcmagickian.train.cli import register_train
 
     register_mesh(sub)
@@ -161,6 +162,7 @@ def _parser() -> ArcParser:
     register_pipeline(sub)
     register_search(sub)
     register_gui(sub)
+    register_sigil(sub)
     return parser
 
 
