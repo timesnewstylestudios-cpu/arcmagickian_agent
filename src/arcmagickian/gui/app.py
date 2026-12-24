@@ -94,6 +94,61 @@ class Desk:
             raise ValidationFailure("send a message before marking it good or bad")
         record_feedback(self.workspace, self.last_text, self.last_reply, label)
 
+    def sigil_check(self, text: str) -> str:
+        from arcmagickian.sigil.errors import SigilError
+        from arcmagickian.sigil.validate import validate_source
+
+        try:
+            validate_source(text)
+        except SigilError as exc:
+            return str(exc)
+        return "ok"
+
+    def sigil_load(self, layer: str) -> str:
+        from arcmagickian.sigil.format import format_document
+        from arcmagickian.sigil.store import SymbolStore
+
+        return format_document(SymbolStore(self.workspace).read_layer(layer))
+
+    def sigil_save(self, layer: str, text: str) -> str:
+        from arcmagickian.sigil.store import SymbolStore
+        from arcmagickian.sigil.validate import validate_source
+
+        document = validate_source(text)
+        return SymbolStore(self.workspace).write_layer(layer, document, author="user", message="gui edit")
+
+    def sigil_history(self) -> list[str]:
+        from arcmagickian.sigil.store import SymbolStore
+
+        return [f"{row['version']} {row['message']}" for row in SymbolStore(self.workspace).history()]
+
+    def sigil_diff(self, older: str, newer: str) -> str:
+        from arcmagickian.sigil.store import SymbolStore
+
+        return SymbolStore(self.workspace).diff(older, newer)
+
+    def sigil_rollback(self, version: str) -> str:
+        from arcmagickian.sigil.store import SymbolStore
+
+        return SymbolStore(self.workspace).rollback(version)
+
+    def sigil_run(self, name: str, *, ritual: bool, dry_run: bool) -> str:
+        from arcmagickian.sigil.engine import run_ritual, run_will
+        from arcmagickian.sigil.store import SymbolStore
+
+        store = SymbolStore(self.workspace)
+        if ritual:
+            return run_ritual(store, self.workspace, name, agent="gui", dry_run=dry_run).text()
+        return run_will(store, self.workspace, name, agent="gui", dry_run=dry_run).text()
+
+    def sigil_decide(self, proposal_id: str, *, approve: bool) -> str:
+        from arcmagickian.sigil.store import SymbolStore
+
+        store = SymbolStore(self.workspace)
+        if approve:
+            return store.approve(proposal_id)
+        return store.reject(proposal_id)
+
     def run_spec(self, path: str) -> str:
         spec = PipelineSpec.model_validate_json(Path(path).read_bytes())
         result = run_pipeline(self.workspace, spec, agent="gui")
@@ -145,7 +200,15 @@ def _build(root, desk: Desk) -> None:
     import tkinter as tk
     from tkinter import ttk
 
-    bar = ttk.Frame(root, padding=8)
+    notebook = ttk.Notebook(root)
+    notebook.pack(fill="both", expand=True)
+    agents = ttk.Frame(notebook)
+    sigil_tab = ttk.Frame(notebook)
+    notebook.add(agents, text="Agents")
+    notebook.add(sigil_tab, text="Sigil")
+    _build_sigil(sigil_tab, desk)
+
+    bar = ttk.Frame(agents, padding=8)
     bar.pack(fill="x")
     ttk.Button(bar, text="Start hub", command=lambda: desk.start("hub", desk.hub_command())).pack(side="left")
     ttk.Button(bar, text="Stop hub", command=lambda: desk.stop("hub")).pack(side="left")
@@ -156,11 +219,11 @@ def _build(root, desk: Desk) -> None:
     ).pack(side="left")
     ttk.Button(bar, text="Stop research", command=lambda: desk.stop("research1")).pack(side="left")
 
-    transcript = tk.Text(root, height=16, width=80, wrap="word")
+    transcript = tk.Text(agents, height=16, width=80, wrap="word")
     transcript.pack(fill="both", expand=True, padx=8)
 
     kind = tk.StringVar(value="research")
-    row = ttk.Frame(root, padding=8)
+    row = ttk.Frame(agents, padding=8)
     row.pack(fill="x")
     ttk.Combobox(row, textvariable=kind, values=["research", "code_review", "extract", "sort"], width=14).pack(
         side="left"
@@ -201,7 +264,7 @@ def _build(root, desk: Desk) -> None:
 
     ttk.Button(row, text="Rollback", command=rollback).pack(side="left")
 
-    pipe = ttk.Frame(root, padding=8)
+    pipe = ttk.Frame(agents, padding=8)
     pipe.pack(fill="x")
     spec = ttk.Entry(pipe)
     spec.pack(side="left", fill="x", expand=True)
@@ -223,3 +286,102 @@ def _build(root, desk: Desk) -> None:
         transcript.insert("end", "jobs: " + (", ".join(done) if done else "none") + "\n")
 
     ttk.Button(pipe, text="Run jobs", command=run_jobs).pack(side="left")
+
+
+def _build_sigil(parent, desk: Desk) -> None:
+    import tkinter as tk
+    from tkinter import ttk
+
+    layer = tk.StringVar(value="core")
+    status = tk.StringVar(value="ok")
+    top = ttk.Frame(parent, padding=8)
+    top.pack(fill="x")
+    ttk.Combobox(top, textvariable=layer, values=["core", "proposals", "agents/gui"], width=16).pack(side="left")
+
+    editor = tk.Text(parent, height=12, width=80, wrap="none")
+    editor.pack(fill="both", expand=True, padx=8)
+    trace = tk.Text(parent, height=8, width=80, wrap="word")
+    trace.pack(fill="both", expand=True, padx=8, pady=4)
+    ttk.Label(parent, textvariable=status).pack(anchor="w", padx=8)
+
+    def refresh_check(_event=None) -> None:
+        status.set(desk.sigil_check(editor.get("1.0", "end")))
+
+    def load() -> None:
+        editor.delete("1.0", "end")
+        editor.insert("1.0", desk.sigil_load(layer.get()))
+        refresh_check()
+
+    def save() -> None:
+        try:
+            version = desk.sigil_save(layer.get(), editor.get("1.0", "end"))
+        except Exception as exc:
+            status.set(str(exc))
+            return
+        status.set(f"saved {version}")
+
+    def show_history() -> None:
+        trace.delete("1.0", "end")
+        trace.insert("1.0", "\n".join(desk.sigil_history()) or "no snapshots")
+
+    def rollback() -> None:
+        rows = desk.sigil_history()
+        if not rows:
+            status.set("no snapshots")
+            return
+        version = rows[-1].split(" ", 1)[0]
+        if len(rows) > 1:
+            version = rows[-2].split(" ", 1)[0]
+        try:
+            stamp = desk.sigil_rollback(version)
+        except Exception as exc:
+            status.set(str(exc))
+            return
+        load()
+        status.set(f"rolled back {stamp}")
+
+    def show_diff() -> None:
+        rows = desk.sigil_history()
+        trace.delete("1.0", "end")
+        if len(rows) < 2:
+            trace.insert("1.0", "need two snapshots")
+            return
+        older = rows[-2].split(" ", 1)[0]
+        newer = rows[-1].split(" ", 1)[0]
+        trace.insert("1.0", desk.sigil_diff(older, newer) or "no diff")
+
+    name = ttk.Entry(top, width=16)
+    name.pack(side="left", padx=6)
+
+    def run(ritual: bool) -> None:
+        trace.delete("1.0", "end")
+        try:
+            text = desk.sigil_run(name.get().strip(), ritual=ritual, dry_run=False)
+        except Exception as exc:
+            text = str(exc)
+        trace.insert("1.0", text)
+
+    proposal = ttk.Entry(top, width=16)
+    proposal.pack(side="left", padx=6)
+
+    def decide(approve: bool) -> None:
+        try:
+            stamp = desk.sigil_decide(proposal.get().strip(), approve=approve)
+        except Exception as exc:
+            status.set(str(exc))
+            return
+        status.set(stamp)
+        load()
+
+    ttk.Button(top, text="Load", command=load).pack(side="left")
+    ttk.Button(top, text="Save", command=save).pack(side="left")
+    ttk.Button(top, text="History", command=show_history).pack(side="left")
+    ttk.Button(top, text="Diff", command=show_diff).pack(side="left")
+    ttk.Button(top, text="Rollback", command=rollback).pack(side="left")
+    ttk.Button(top, text="Run will", command=lambda: run(False)).pack(side="left")
+    ttk.Button(top, text="Run ritual", command=lambda: run(True)).pack(side="left")
+    ttk.Button(top, text="Approve", command=lambda: decide(True)).pack(side="left")
+    ttk.Button(top, text="Reject", command=lambda: decide(False)).pack(side="left")
+    editor.bind("<KeyRelease>", refresh_check)
+    load()
+

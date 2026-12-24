@@ -105,6 +105,21 @@ def test_link_hello_registers_the_specialist(tmp_path):
     assert peers["research1"] is AgentRole.research
 
 
+def test_send_survives_a_link_without_a_destination_hash(tmp_path):
+    node = MeshNode(
+        Workspace(tmp_path / "ws"),
+        name="research1",
+        role=AgentRole.research,
+        endpoint=Endpoint(listen=("127.0.0.1", 4242)),
+    )
+    message = WireMessage(msg_id="ping1", sender="research1", recipient="hub", kind="ping")
+
+    class DeadLink:
+        hash = None
+
+    assert node._send_frames(DeadLink(), message) is False
+
+
 def test_hub_forwards_a_chunked_task(tmp_path):
     errors: list[str] = []
     for attempt in range(5):

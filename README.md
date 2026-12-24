@@ -413,6 +413,36 @@ arcmagickian download-weights --workspace .\ws --niche sorter --from-file weight
 
 The sorter and the sentence ranker use a saved checkpoint when one is installed. Image and archive extensions still win over the sorter model. Code review still runs the AST pass; a checkpoint can only add a suggestion.
 
+## Sigil
+
+Sigil is a plain-text language for symbols, correspondences, facts, rules, wills, and rituals. Files use S-expressions, `;` comments, `:keywords`, `?variables`, and `->` between ritual steps. A syntax error names the line and column.
+
+Approved knowledge lives in `.arcmagickian/sigil/core.sigil`. Each agent writes facts to `.arcmagickian/sigil/agents/<name>.sigil`. A new shared symbol, rule, correspondence, will, or ritual is stored as a `propose` form in `proposals.sigil` until you approve it. Agents do not rewrite Python, and they do not silently edit `core.sigil`.
+
+```sigil
+(sigil cat :is-a animal)
+(correspond "gato" cat :lang es)
+(fact (likes cat) :confidence 0.8 :source "notes" :agent research1)
+(rule warm :when (likes ?x) :then (seeks-sun ?x))
+(will nap :seek (rest cat) :done-when (file-exists "notes/nap.txt"))
+(ritual mark-done (research :text "Cats sleep."))
+```
+
+```bat
+arcmagickian sigil parse --text "(sigil cat :is-a animal)"
+arcmagickian sigil show --workspace .\ws --layer core
+arcmagickian sigil write --workspace .\ws --agent research1 --text "(fact (likes cat) :confidence 0.8 :source notes :agent research1)"
+arcmagickian sigil proposals --workspace .\ws
+arcmagickian sigil approve --workspace .\ws --id p1
+arcmagickian sigil run-will --workspace .\ws --name nap --dry-run
+arcmagickian sigil history --workspace .\ws
+arcmagickian sigil rollback --workspace .\ws --to 20261224T120000Z
+```
+
+`run-will` and `run-ritual` print a step-by-step trace. `--dry-run` describes the specialist calls and does not run them. The window has a Sigil tab for editing a layer, checking syntax as you type, viewing history and diffs, rolling back, running a will or ritual, and approving or rejecting a proposal.
+
+Research, code review, sorting, and extraction each append facts after a successful task. Code review still leaves the Python file unchanged. A mesh message may carry a validated `sigil` field. Received facts go to the sender's agent layer. Received shared forms become proposals.
+
 ## Tests and CI
 
 ```bash

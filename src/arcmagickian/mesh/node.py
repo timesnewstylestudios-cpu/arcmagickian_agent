@@ -221,6 +221,8 @@ class MeshNode:
             return
         if self._introduce():
             self._next_hello = time.monotonic() + 1.0
+        elif self._hub_link is not None and getattr(self._hub_link, "hash", True) is None:
+            self._hub_link = None
 
     def peers(self) -> list[Peer]:
         with self._lock:
@@ -357,7 +359,14 @@ class MeshNode:
         except ValidationFailure:
             return False
         for frame in frames:
-            result = RNS.Packet(destination, frame).send()
+            # A link can stay ACTIVE after Reticulum drops its destination hash.
+            # Packet.pack then raises TypeError and would kill the agent process.
+            if getattr(destination, "hash", True) is None:
+                return False
+            try:
+                result = RNS.Packet(destination, frame).send()
+            except Exception:
+                return False
             if result is False:
                 return False
         return True
