@@ -26,7 +26,12 @@ def _extensions():
                 "arcmagickian._native_speed",
                 ["src/arcmagickian/_native_speed.pyx"],
                 extra_compile_args=compile_args,
-            )
+            ),
+            Extension(
+                "arcmagickian._native_sigil",
+                ["src/arcmagickian/_native_sigil.pyx"],
+                extra_compile_args=compile_args,
+            ),
         ],
         compiler_directives={"language_level": "3"},
     )
