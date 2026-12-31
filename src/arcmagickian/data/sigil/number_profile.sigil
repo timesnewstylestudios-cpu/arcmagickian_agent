@@ -1,0 +1,32 @@
+; OpenSCAD-style number profile. Existing S-expression Sigil stays valid.
+; Modules take positional and keyword arguments. ``:as`` prefixes local facts.
+
+(fact (n 28) :confidence 1 :source seed :agent user)
+(fact (m 9) :confidence 1 :source seed :agent user)
+
+(module bounded (x lo hi) :defaults ((lo 1) (hi 1000))
+  (rule in-range :when (and (>= x lo) (<= x hi)) :then (set ok true)))
+
+(module divisibility (x d) :defaults ((d 2))
+  (rule divides :when (and (!= d 0) (= (% x d) 0)) :then (set yes true)))
+
+(module coprime (a b)
+  (rule check-gcd :when (= (gcd a b) 1) :then (set are-coprime true)))
+
+(module number-profile (x partner)
+  (use bounded x :lo 1 :hi 100 :as range)
+  (use divisibility x :d 2 :as div2)
+  (use divisibility x :d 7 :as div7)
+  (use coprime x partner :as rel)
+  (rule triangular-discriminant
+    :when (>= x 0)
+    :then (set tri-root (floor (sqrt (+ 1 (* 8 x))))))
+  (rule is-triangular
+    :when (= (* tri-root tri-root) (+ 1 (* 8 x)))
+    :then (set triangular true))
+  (rule summary-flag
+    :when (and range.ok div2.yes div7.yes rel.are-coprime triangular)
+    :then (set special-even-triangular true)))
+
+(use number-profile n m)
+(goal special-even-triangular)

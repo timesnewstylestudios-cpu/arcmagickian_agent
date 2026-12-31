@@ -21,7 +21,7 @@ from arcmagickian.workspace import Workspace
 
 _AGENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
 _MAX_FACTS = 200
-_SHARED = {"sigil", "correspond", "rule", "will", "ritual"}
+_SHARED = {"sigil", "correspond", "rule", "will", "ritual", "module", "use", "goal", "agent"}
 
 
 class SigilWriter:

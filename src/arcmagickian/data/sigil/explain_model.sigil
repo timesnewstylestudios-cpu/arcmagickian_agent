@@ -1,0 +1,107 @@
+; Symbolic rules for the model explainer. Facts come from config.json and
+; the safetensors header. These rules never run the model.
+
+(rule family-encoder
+  :when (eq arch-hint "encoder")
+  :then (set family "encoder")
+  :reason "config or tensor names look like a bidirectional encoder")
+
+(rule family-decoder
+  :when (eq arch-hint "decoder")
+  :then (set family "decoder")
+  :reason "config or tensor names look like a causal decoder")
+
+(rule family-encdec
+  :when (eq arch-hint "encoder-decoder")
+  :then (set family "encoder-decoder")
+  :reason "encoder and decoder stacks are both present")
+
+(rule family-moe
+  :when (and (eq arch-hint "decoder") (> num-experts 1))
+  :then (set family "decoder-moe")
+  :reason "decoder with more than one expert")
+
+(rule attn-mha
+  :when (and (> num-heads 0) (= num-kv-heads num-heads))
+  :then (set attention "mha")
+  :reason "query heads and KV heads are equal")
+
+(rule attn-mqa
+  :when (and (> num-heads 1) (= num-kv-heads 1))
+  :then (set attention "mqa")
+  :reason "one shared key/value head")
+
+(rule attn-gqa
+  :when (and (> num-kv-heads 1) (< num-kv-heads num-heads))
+  :then (set attention "gqa")
+  :reason "fewer KV heads than query heads")
+
+(rule params-from-tensors
+  :when (> tensor-params 0)
+  :then (set param-count tensor-params)
+  :reason "sum of tensor shapes in the safetensors header")
+
+(rule bytes-fp32
+  :when (> param-count 0)
+  :then (set memory-fp32-bytes (* param-count 4))
+  :reason "4 bytes per parameter")
+
+(rule bytes-fp16
+  :when (> param-count 0)
+  :then (set memory-fp16-bytes (* param-count 2))
+  :reason "2 bytes per parameter")
+
+(rule bytes-int8
+  :when (> param-count 0)
+  :then (set memory-int8-bytes param-count)
+  :reason "1 byte per parameter, matching nn/quantize.py symmetric int8")
+
+(rule bytes-int4
+  :when (> param-count 0)
+  :then (set memory-int4-bytes (ceil (/ param-count 2)))
+  :reason "about half a byte per parameter")
+
+(rule fits-fp32
+  :when (and (> memory-fp32-bytes 0) (<= memory-fp32-bytes ram-budget-bytes))
+  :then (set fits-fp32 true)
+  :reason "fp32 weights fit in the N4020 working budget")
+
+(rule fits-int8
+  :when (and (> memory-int8-bytes 0) (<= memory-int8-bytes ram-budget-bytes))
+  :then (set fits-int8 true)
+  :reason "int8 weights fit in the N4020 working budget")
+
+(rule too-big-fp16
+  :when (> memory-fp16-bytes ram-budget-bytes)
+  :then (set fits-fp16 false)
+  :reason "fp16 weights exceed the 4 GB machine budget")
+
+(rule fits-fp16
+  :when (and (> memory-fp16-bytes 0) (<= memory-fp16-bytes ram-budget-bytes))
+  :then (set fits-fp16 true)
+  :reason "fp16 weights fit in the N4020 working budget")
+
+(rule runs-here-minilm
+  :when (and (eq family "encoder") (<= param-count 30000000) (= hidden-size 384))
+  :then (set runs-on-this-pc true)
+  :reason "this suite already runs a MiniLM-sized encoder in NumPy")
+
+(rule too-slow-large
+  :when (> param-count 80000000)
+  :then (set runs-on-this-pc false)
+  :reason "a Celeron N4020 cannot usefully run this many parameters")
+
+(rule suitable-research-header
+  :when (and (> param-count 0) (> hidden-size 0))
+  :then (set header-sufficient true)
+  :reason "architecture facts are enough for a first research note")
+
+(rule quant-risk-from-outliers
+  :when (> outlier-layers 0)
+  :then (set quant-risk "high")
+  :reason "deep mode found layers whose peaks would dominate int8 scale")
+
+(rule quant-ok
+  :when (and (eq deep-mode true) (= outlier-layers 0) (> inspected-tensors 0))
+  :then (set quant-risk "low")
+  :reason "streamed tensors stayed inside a modest peak-to-rms range")

@@ -149,6 +149,17 @@ class Desk:
             return store.approve(proposal_id)
         return store.reject(proposal_id)
 
+    def explain_model(self, *, path: str = "", repo: str = "", deep: bool = False) -> str:
+        from arcmagickian.sigil.explain_model import explain_model, format_report
+
+        report = explain_model(
+            self.workspace,
+            path=path or None,
+            repo=repo or None,
+            deep=deep,
+        )
+        return format_report(report)
+
     def run_spec(self, path: str) -> str:
         spec = PipelineSpec.model_validate_json(Path(path).read_bytes())
         result = run_pipeline(self.workspace, spec, agent="gui")
@@ -204,9 +215,12 @@ def _build(root, desk: Desk) -> None:
     notebook.pack(fill="both", expand=True)
     agents = ttk.Frame(notebook)
     sigil_tab = ttk.Frame(notebook)
+    explainer_tab = ttk.Frame(notebook)
     notebook.add(agents, text="Agents")
     notebook.add(sigil_tab, text="Sigil")
+    notebook.add(explainer_tab, text="Explainer")
     _build_sigil(sigil_tab, desk)
+    _build_explainer(explainer_tab, desk)
 
     bar = ttk.Frame(agents, padding=8)
     bar.pack(fill="x")
@@ -384,4 +398,44 @@ def _build_sigil(parent, desk: Desk) -> None:
     ttk.Button(top, text="Reject", command=lambda: decide(False)).pack(side="left")
     editor.bind("<KeyRelease>", refresh_check)
     load()
+
+
+def _build_explainer(parent, desk: Desk) -> None:
+    import tkinter as tk
+    from tkinter import ttk
+
+    bar = ttk.Frame(parent, padding=8)
+    bar.pack(fill="x")
+    ttk.Label(bar, text="path").pack(side="left")
+    path = ttk.Entry(bar)
+    path.pack(side="left", fill="x", expand=True, padx=4)
+    ttk.Label(bar, text="repo").pack(side="left")
+    repo = ttk.Entry(bar)
+    repo.pack(side="left", fill="x", expand=True, padx=4)
+    deep = tk.BooleanVar(value=False)
+    ttk.Checkbutton(bar, text="Deep", variable=deep).pack(side="left")
+    conclusions = tk.Text(parent, height=12, width=80, wrap="word")
+    conclusions.pack(fill="both", expand=True, padx=8)
+    trace = tk.Text(parent, height=12, width=80, wrap="word")
+    trace.pack(fill="both", expand=True, padx=8, pady=4)
+    status = tk.StringVar(value="path is a workspace folder; repo is a Hugging Face id")
+    ttk.Label(parent, textvariable=status).pack(anchor="w", padx=8)
+
+    def run() -> None:
+        conclusions.delete("1.0", "end")
+        trace.delete("1.0", "end")
+        try:
+            text = desk.explain_model(path=path.get().strip(), repo=repo.get().strip(), deep=bool(deep.get()))
+        except Exception as exc:
+            status.set(str(exc))
+            return
+        status.set("ok")
+        if "TRACE" in text:
+            head, tail = text.split("TRACE", 1)
+            conclusions.insert("1.0", head)
+            trace.insert("1.0", "TRACE" + tail)
+        else:
+            conclusions.insert("1.0", text)
+
+    ttk.Button(bar, text="Explain", command=run).pack(side="left", padx=6)
 

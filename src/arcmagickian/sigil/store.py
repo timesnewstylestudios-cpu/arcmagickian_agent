@@ -238,7 +238,19 @@ class SymbolStore:
 
     def _check_layer_forms(self, layer: str, document: SigilDocument) -> None:
         if layer == "core":
-            allowed = {"sigil", "correspond", "fact", "rule", "will", "ritual"}
+            allowed = {
+                "sigil",
+                "correspond",
+                "fact",
+                "rule",
+                "will",
+                "ritual",
+                "module",
+                "use",
+                "goal",
+                "agent",
+                "hypothesis",
+            }
         elif layer == "proposals":
             allowed = {"propose"}
         elif layer.startswith("agents/"):

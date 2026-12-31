@@ -30,6 +30,8 @@ def run_task(workspace: Workspace, task: TaskSpec, *, agent: str) -> TaskResult:
             result = _sort(workspace, task, agent)
         elif task.kind.value == "extract":
             result = _extract(workspace, task, agent)
+        elif task.kind.value == "explain_model":
+            result = _explain_model(workspace, task, agent)
         else:
             result = TaskResult(id=task.id, ok=False, agent=agent, error=f"unsupported task kind {task.kind.value}")
     except (SandboxError, ToolError, OSError, ValueError) as exc:
@@ -128,6 +130,42 @@ def _research(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
             "summary_backend": summary_backend,
             "memory": notes,
         },
+    )
+
+
+def _explain_model(workspace: Workspace, task: TaskSpec, agent: str) -> TaskResult:
+    from arcmagickian.sigil.explain_model import explain_model, format_report
+
+    deep = bool(task.instructions and "deep" in task.instructions)
+    path = task.path
+    repo = None
+    installed = None
+    text = (task.text or "").strip()
+    if not path and text:
+        if text.startswith("installed:"):
+            installed = text.split(":", 1)[1]
+        elif "/" in text and " " not in text:
+            repo = text
+        else:
+            path = text
+    if not path and not repo and not installed:
+        return TaskResult(
+            id=task.id,
+            ok=False,
+            agent=agent,
+            error="explain_model needs a workspace path, a Hugging Face repo id, or installed:minilm-l6-v2",
+        )
+    report = explain_model(workspace, path=path, repo=repo, installed=installed, deep=deep)
+    summary = format_report(report)
+    if len(summary) > 4000:
+        summary = summary[:4000]
+    saved = workspace.write_text(f"notes/{task.id}-explain.json", json.dumps(report, indent=2, default=str) + "\n", overwrite=True)
+    return TaskResult(
+        id=task.id,
+        ok=True,
+        agent=agent,
+        summary=summary,
+        data={"report": report, "saved": saved, "role": ROLE_FOR_KIND[task.kind].value},
     )
 
 

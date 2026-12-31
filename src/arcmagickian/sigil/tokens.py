@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from arcmagickian.sigil.errors import SigilError
 
-_SYMBOL_START = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_SYMBOL_START = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_+*/%<>=!")
 _SYMBOL_CONT = _SYMBOL_START | set("0123456789-./+")
 
 
@@ -111,6 +111,10 @@ def _scan(source: str) -> list[Token]:
             tokens.append(Token("number", _number_value(raw), start_line, start_col))
             advance(consumed)
             continue
+        if char == "-":
+            tokens.append(Token("symbol", "-", start_line, start_col))
+            advance()
+            continue
         if char in _SYMBOL_START:
             name = _read_name(source, index)
             tokens.append(Token("symbol", name, start_line, start_col))
@@ -124,6 +128,9 @@ def _scan(source: str) -> list[Token]:
 def _read_name(source: str, index: int) -> str:
     if index >= len(source) or source[index] not in _SYMBOL_START:
         return ""
+    # A lone minus is an operator symbol, handled by the scanner.
+    if source[index] == "-":
+        return "-"
     end = index + 1
     while end < len(source) and source[end] in _SYMBOL_CONT:
         end += 1
