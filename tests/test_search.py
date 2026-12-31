@@ -69,9 +69,10 @@ def test_bm25_ranks_the_matching_file_and_the_tool(tmp_path):
     workspace.write_bytes("notes/cats.pdf", _pdf("Cats hunt at dusk"), overwrite=True)
     workspace.write_bytes("notes/dogs.docx", _docx("Dogs rest in the yard"), overwrite=True)
     workspace.write_text("notes/other.txt", "A short note about nothing.")
-    hits = search(workspace, "cats hunt", rebuild=True)
+    hits = search(workspace, "cats hunt", rebuild=True, snippets=True)
     assert hits[0]["path"] == "notes/cats.pdf"
     assert hits[0]["score"] > 0
+    assert hits[0]["snippet"]
     result = execute_tool(
         workspace,
         ToolCall(id="s1", name="workspace.search", arguments={"query": "dogs", "limit": 2}),

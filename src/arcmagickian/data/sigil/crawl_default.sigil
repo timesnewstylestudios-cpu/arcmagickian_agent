@@ -1,0 +1,38 @@
+; Default crawl policy. Stay on the starting host, honour depth and page caps,
+; skip login and cart paths, and follow in-scope links. Query overlap raises
+; relevance so the crawler can visit closer pages first.
+
+(module crawl-budget (max-depth max-pages max-bytes)
+  :defaults ((max-depth 2) (max-pages 20) (max-bytes 8000000))
+  (rule depth-cap :when (> depth max-depth) :then (set skip true))
+  (rule page-cap :when (>= pages max-pages) :then (set stop true))
+  (rule byte-cap :when (>= bytes max-bytes) :then (set stop true)))
+
+(module same-host ()
+  (rule host-ok :when (= url-host start-host) :then (set in-scope true))
+  (rule host-out :when (!= url-host start-host) :then (set skip true))
+  (rule host-approve :when (!= url-host start-host) :then (set need-approval true)))
+
+(module skip-traps ()
+  (rule skip-login :when (contains url-path "login") :then (set skip true))
+  (rule skip-cart :when (contains url-path "cart") :then (set skip true))
+  (rule skip-logout :when (contains url-path "logout") :then (set skip true)))
+
+(module query-score ()
+  (rule title-match :when (contains title query) :then (set title-hit 1))
+  (rule anchor-match :when (contains anchor query) :then (set anchor-hit 1))
+  (rule path-match :when (contains url-path query) :then (set path-hit 1))
+  (rule score
+    :when true
+    :then (set relevance (+ overlap (+ title-hit (+ anchor-hit path-hit))))))
+
+(module follow-in-scope ()
+  (rule follow-ok
+    :when (and (not skip) in-scope (not stop))
+    :then (set follow true)))
+
+(use crawl-budget 2 20 8000000)
+(use same-host)
+(use skip-traps)
+(use query-score)
+(use follow-in-scope)

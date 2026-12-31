@@ -48,7 +48,19 @@ _ARITH = {
     "%": lambda a, b: a % b,
     "mod": lambda a, b: a % b,
 }
-_BUILTINS = {"abs", "floor", "ceil", "sqrt", "min", "max", "gcd", "round"}
+_BUILTINS = {
+    "abs",
+    "floor",
+    "ceil",
+    "sqrt",
+    "min",
+    "max",
+    "gcd",
+    "round",
+    "contains",
+    "starts-with",
+    "ends-with",
+}
 EXPR_HEADS = (
     set(_COMPARE)
     | set(_ARITH)
@@ -266,6 +278,19 @@ def _builtin(name: str, args: list[Any]) -> Any:
     if name == "gcd":
         _arity(name, args, 2)
         return math.gcd(int(as_number(args[0])), int(as_number(args[1])))
+    if name == "contains":
+        _arity(name, args, 2)
+        hay = str(args[0]).lower()
+        needle = str(args[1]).lower()
+        return bool(needle) and needle in hay
+    if name == "starts-with":
+        _arity(name, args, 2)
+        needle = str(args[1]).lower()
+        return bool(needle) and str(args[0]).lower().startswith(needle)
+    if name == "ends-with":
+        _arity(name, args, 2)
+        needle = str(args[1]).lower()
+        return bool(needle) and str(args[0]).lower().endswith(needle)
     raise ExprError(f"unknown built-in {name}")
 
 

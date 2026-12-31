@@ -151,6 +151,8 @@ def _parser() -> ArcParser:
     from arcmagickian.mesh.cli import register_mesh
     from arcmagickian.sigil.cli import register_sigil
     from arcmagickian.train.cli import register_train
+    from arcmagickian.crawl.cli import register_crawl
+    from arcmagickian.approve.cli import register_approve
 
     register_mesh(sub)
     register_train(sub)
@@ -163,6 +165,8 @@ def _parser() -> ArcParser:
     register_search(sub)
     register_gui(sub)
     register_sigil(sub)
+    register_crawl(sub)
+    register_approve(sub)
     return parser
 
 

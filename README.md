@@ -54,6 +54,9 @@ The CLI, Pydantic models, jail, tools, backend switch, Reticulum hub, specialist
 | --- | --- |
 | `Workspace` | Rejects absolute paths, `..`, and symlinks that leave the workspace |
 | `web.scrape` | Fetches http(s) only, obeys `robots.txt`, rate-limits per host, caches, saves into the workspace |
+| `HttpTransport` | GET used by the scraper. Tests inject a fake. A later Tor SOCKS transport can implement the same protocol |
+| `crawl` | Follows links under a Sigil policy, honours Crawl-delay and sitemaps, and resumes from workspace state |
+| `approve` | Records approve/deny decisions with a human-readable explanation and a Sigil trace |
 | `file.read` / `file.save` | Text files inside the workspace. The code-review agent never uses `file.save` on user code |
 | `WireMessage` | Task, result, and announce payloads. Invalid JSON never becomes an object |
 | Numeric backends | Dot product, softmax, argmax, cosine. Same results in Python and NumPy |
@@ -161,9 +164,13 @@ arcmagickian scrape --workspace ./ws --url https://example.com [--refresh] [--in
 arcmagickian file read --workspace ./ws --path notes/a.txt
 arcmagickian file save --workspace ./ws --path notes/a.txt --text "hello" [--overwrite] [--dry-run]
 arcmagickian file save --workspace ./ws --path notes/a.txt --stdin
+arcmagickian crawl run --workspace ./ws --url https://example.com --approve-policy deny
+arcmagickian crawl status --workspace ./ws
+arcmagickian crawl search --workspace ./ws --query "cats hunt"
+arcmagickian approve list --workspace ./ws
 ```
 
-Every command has `--help`, and every `--help` includes an example. Missing flags exit immediately with an example. There is no interactive prompt.
+Every command has `--help`, and every `--help` includes an example. Missing flags exit immediately with an example. Most commands stay non-interactive. `crawl run` asks for approval when a crawl would exceed its configured limits or leave the starting domains, unless you pass `--approve-policy deny` or `--approve-policy approve`.
 
 `scrape` only accepts `http` and `https`. It fetches `/robots.txt` first, refuses a disallowed URL, waits `--interval` seconds between requests to the same host, and writes the page under `scrapes/` or `downloads/`. A second scrape of the same URL is served from `.arcmagickian/cache` until you pass `--refresh`.
 
@@ -281,7 +288,7 @@ PDF text uses `pypdf`, which is pure Python. DOCX text is read from `word/docume
 
 ```bat
 arcmagickian search --workspace .\ws --rebuild
-arcmagickian search --workspace .\ws --query "cats hunt"
+arcmagickian search --workspace .\ws --query "cats hunt" --snippets
 ```
 
 The index is BM25 and lives at `.arcmagickian/search/index.json`. When a MiniLM encoder is installed, search fuses BM25 with embedding rank by reciprocal rank fusion. Without an encoder the tool stays BM25. Each agent also keeps long-term notes in `.arcmagickian/memory/<agent>.jsonl`. Research reads the overlapping notes before it summarises and every successful task appends its summary. The file keeps the latest 200 notes. Tokenising and the BM25 term use the optional Cython extension when that extension is built; otherwise the same formula runs in Python. Agents call the `workspace.search` tool with `{"query": "cats", "limit": 5}`. The index does not leave the workspace, and a file outside it cannot be added.
@@ -440,7 +447,7 @@ arcmagickian sigil history --workspace .\ws
 arcmagickian sigil rollback --workspace .\ws --to 20261224T120000Z
 ```
 
-`run-will` and `run-ritual` print a step-by-step trace. `--dry-run` describes the specialist calls and does not run them. The window has a Sigil tab for editing a layer, checking syntax as you type, viewing history and diffs, rolling back, running a will or ritual, and approving or rejecting a proposal. The Explainer tab shows model conclusions and the reasoning chain.
+`run-will` and `run-ritual` print a step-by-step trace. `--dry-run` describes the specialist calls and does not run them. The window has a Sigil tab for editing a layer, checking syntax as you type, viewing history and diffs, rolling back, running a will or ritual, and approving or rejecting a proposal. The Explainer tab shows model conclusions and the reasoning chain. The Crawl tab runs a Sigil-policed crawl, shows status, searches crawled pages, and opens an approval dialog when a crawl would exceed its limits or leave the starting domains.
 
 Research, code review, sorting, extraction, and model explanation each append facts after a successful task. Code review still leaves the Python file unchanged. A mesh message may carry a validated `sigil` field. Received facts go to the sender's agent layer. Received shared forms become proposals.
 
@@ -512,6 +519,52 @@ arcmagickian run agent --workspace .\explain --name explain1 --role explainer --
 arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to explain1 --task-kind explain_model --text sentence-transformers/all-MiniLM-L6-v2
 ```
 
+
+## Crawl
+
+Crawl policy is a Sigil document. Modules set `follow`, `skip`, `stop`, `relevance`, and `need-approval` from facts the crawler injects: `url-host`, `url-path`, `start-host`, `depth`, `pages`, `bytes`, `query`, `title`, `anchor`, and `overlap`. Each queued URL keeps an explain trace of the rules that fired.
+
+```sigil
+(module crawl-budget (max-depth max-pages)
+  :defaults ((max-depth 2) (max-pages 20))
+  (rule depth-cap :when (> depth max-depth) :then (set skip true))
+  (rule page-cap :when (>= pages max-pages) :then (set stop true)))
+
+(module same-host ()
+  (rule host-ok :when (= url-host start-host) :then (set in-scope true))
+  (rule host-out :when (!= url-host start-host) :then (set skip true))
+  (rule host-approve :when (!= url-host start-host) :then (set need-approval true)))
+
+(module follow-in-scope ()
+  (rule follow-ok
+    :when (and (not skip) in-scope (not stop))
+    :then (set follow true)))
+
+(use crawl-budget 2 20)
+(use same-host)
+(use follow-in-scope)
+```
+
+Packaged examples live in `src/arcmagickian/data/sigil/crawl_default.sigil`, `crawl_same_site.sigil`, and `crawl_query.sigil`. String tests `contains`, `starts-with`, and `ends-with` are available in rules.
+
+The crawler reuses `web.scrape`: `robots.txt` allow and deny, a per-host interval, the 1 MB page cap, the workspace jail, and the scrape cache. It also honours `Crawl-delay`, reads `Sitemap:` lines and `/sitemap.xml`, and writes resumable state under `.arcmagickian/crawl/<id>/`. Defaults stay small for 4 GB RAM: 20 pages, depth 2, 8 MB of extracted text. Hard caps are 80 pages, depth 4, and 16 MB.
+
+```bat
+arcmagickian crawl run --workspace .\ws --url https://example.com --approve-policy deny
+arcmagickian crawl status --workspace .\ws
+arcmagickian crawl search --workspace .\ws --query "example"
+arcmagickian crawl run --workspace .\ws --url https://example.com --policy src\arcmagickian\data\sigil\crawl_query.sigil --query example --resume --approve-policy deny
+```
+
+`--approve-policy deny` is the non-interactive default. `--approve-policy prompt` prints the request and reads `y` or `n` on a terminal. A crawl that would pass `--max-pages` or `--max-bytes`, or fetch a host other than the start hosts, builds an approval request: what will happen, why, the Sigil trace, and risk notes. The decision is appended to `.arcmagickian/approve/audit.jsonl`.
+
+```bat
+arcmagickian approve list --workspace .\ws
+```
+
+Crawled pages are added to the existing BM25 index one file at a time. `crawl search` prints snippets. When MiniLM weights are installed, search still fuses BM25 with embedding rank. The pure-Python backend stays on BM25.
+
+The fetcher talks through `HttpTransport`. PR 1 ships a direct httpx transport. A later change can add a Tor SOCKS transport, onion URL checks, and per-fetch approval without rewriting the crawl policy or the audit log. Mesh transmission approval will use the same request object.
 
 ## Tests and CI
 
