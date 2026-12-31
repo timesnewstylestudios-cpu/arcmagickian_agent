@@ -29,11 +29,12 @@ def register_search(sub) -> None:
     command.add_argument("--query", default="", help="Words to search for. Omit with --rebuild to only build.")
     command.add_argument("--limit", type=int, default=5)
     command.add_argument("--rebuild", action="store_true", help="Rebuild the index before searching.")
+    command.add_argument("--snippets", action="store_true", help="Print a short snippet for each hit.")
     command.set_defaults(func=cmd_search)
     command.epilog = (
         "Examples:\n"
         "  arcmagickian search --workspace ./ws --rebuild\n"
-        '  arcmagickian search --workspace ./ws --query "cats hunt"'
+        '  arcmagickian search --workspace ./ws --query "cats hunt" --snippets'
     )
 
 
@@ -48,10 +49,12 @@ def cmd_search(args: argparse.Namespace) -> int:
         raise ToolError(
             'pass --query or --rebuild. Example: arcmagickian search --workspace ./ws --query "cats"'
         )
-    hits = search(workspace, args.query, limit=args.limit, rebuild=args.rebuild)
+    hits = search(workspace, args.query, limit=args.limit, rebuild=args.rebuild, snippets=args.snippets)
     print(f"hits: {len(hits)}")
     for hit in hits:
         print(f"{hit['path']}\t{hit['score']:.4f}")
+        if args.snippets and hit.get("snippet"):
+            print(f"  {hit['snippet']}")
     return 0
 
 
@@ -104,7 +107,73 @@ def load_index(workspace: Workspace) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def search(workspace: Workspace, query: str, *, limit: int = 5, rebuild: bool = False) -> list[dict]:
+def empty_index() -> dict:
+    return {"version": 1, "documents": [], "df": {}, "avg": 0.0, "count": 0}
+
+
+def index_document(workspace: Workspace, relative: str) -> dict:
+    """Add or replace one workspace file in the BM25 index."""
+
+    path = workspace.private_path("search", "index.json")
+    index = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else empty_index()
+    suffix = "." + relative.rsplit(".", 1)[-1].lower() if "." in relative else ""
+    documents = [item for item in index.get("documents", []) if item.get("path") != relative]
+    if suffix in _TEXT:
+        try:
+            text = read_workspace_file(workspace, relative)
+        except (SandboxError, ToolError, OSError, UnicodeError):
+            text = ""
+        counts: dict[str, int] = {}
+        for token in tokenize(text):
+            counts[token] = counts.get(token, 0) + 1
+        if counts:
+            documents.append({"path": relative, "length": sum(counts.values()), "tf": counts})
+    df: dict[str, int] = {}
+    for item in documents:
+        for token in item.get("tf", {}):
+            df[token] = df.get(token, 0) + 1
+    total_length = sum(int(item.get("length", 0)) for item in documents)
+    updated = {
+        "version": 1,
+        "documents": documents,
+        "df": df,
+        "avg": (total_length / len(documents)) if documents else 0.0,
+        "count": len(documents),
+    }
+    _write(workspace, updated)
+    return updated
+
+
+def snippet_for(text: str, query: str, *, width: int = 160) -> str:
+    hay = " ".join(text.split())
+    if not hay:
+        return ""
+    lower = hay.lower()
+    at = -1
+    for token in tokenize(query):
+        found = lower.find(token)
+        if found >= 0 and (at < 0 or found < at):
+            at = found
+    if at < 0:
+        return hay[:width]
+    start = max(0, at - width // 4)
+    end = min(len(hay), start + width)
+    piece = hay[start:end].strip()
+    if start > 0:
+        piece = "..." + piece
+    if end < len(hay):
+        piece = piece + "..."
+    return piece
+
+
+def search(
+    workspace: Workspace,
+    query: str,
+    *,
+    limit: int = 5,
+    rebuild: bool = False,
+    snippets: bool = False,
+) -> list[dict]:
     if limit < 1:
         raise ToolError("limit must be >= 1")
     index = build_index(workspace) if rebuild else load_index(workspace)
@@ -127,9 +196,15 @@ def search(workspace: Workspace, query: str, *, limit: int = 5, rebuild: bool = 
     ranked.sort(key=lambda item: item["score"], reverse=True)
     lexical = ranked[: max(limit * 4, limit)]
     dense = _embedding_hits(workspace, index, query, limit=max(limit * 4, limit))
-    if not dense:
-        return lexical[:limit]
-    return _fuse(lexical, dense, limit)
+    hits = lexical[:limit] if not dense else _fuse(lexical, dense, limit)
+    if snippets:
+        for hit in hits:
+            try:
+                text = read_workspace_file(workspace, hit["path"])
+            except (OSError, ToolError, SandboxError):
+                text = ""
+            hit["snippet"] = snippet_for(text, query)
+    return hits
 
 
 def _embedding_hits(workspace: Workspace, index: dict, query: str, *, limit: int) -> list[dict]:

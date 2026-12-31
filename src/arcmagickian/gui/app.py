@@ -160,6 +160,66 @@ class Desk:
         )
         return format_report(report)
 
+    def crawl_run(
+        self,
+        url: str,
+        *,
+        policy: str = "",
+        query: str = "",
+        max_pages: int = 20,
+        max_depth: int = 2,
+        approve_policy: str = "deny",
+        resume: bool = False,
+        interval: float = 1.0,
+        client=None,
+        transport=None,
+        approver=None,
+    ) -> str:
+        from arcmagickian.approve.gate import ApprovalGate, policy_gate
+        from arcmagickian.crawl.crawler import run_crawl
+        from arcmagickian.crawl.models import CrawlConfig
+        from arcmagickian.crawl.state import format_status
+
+        config = CrawlConfig(
+            start_urls=[url],
+            policy_path=policy,
+            query=query,
+            max_pages=max_pages,
+            max_depth=max_depth,
+            interval=interval,
+            resume=resume,
+            approve_policy=approve_policy if approve_policy in {"deny", "approve", "prompt"} else "deny",
+        )
+        if approver is not None:
+            gate = ApprovalGate(self.workspace, mode="gui", approver=approver, decided_by="gui")
+        elif approve_policy == "prompt":
+            gate = ApprovalGate(self.workspace, mode="prompt", decided_by="cli")
+        else:
+            gate = policy_gate(self.workspace, "approve" if approve_policy == "approve" else "deny")
+        state = run_crawl(self.workspace, config, client=client, transport=transport, gate=gate)
+        return format_status(state)
+
+    def crawl_status(self, crawl_id: str = "default") -> str:
+        from arcmagickian.crawl.state import format_status, load_state
+
+        state = load_state(self.workspace, crawl_id)
+        if state is None:
+            return "no crawl state"
+        return format_status(state)
+
+    def crawl_search(self, query: str, *, crawl_id: str = "default") -> str:
+        from arcmagickian.crawl.crawler import crawl_search
+
+        hits = crawl_search(self.workspace, query, crawl_id=crawl_id, limit=5)
+        if not hits:
+            return "hits: 0"
+        lines = [f"hits: {len(hits)}"]
+        for hit in hits:
+            lines.append(f"{hit['path']}\t{hit['score']:.4f}")
+            if hit.get("snippet"):
+                lines.append(f"  {hit['snippet']}")
+        return "\n".join(lines)
+
     def run_spec(self, path: str) -> str:
         spec = PipelineSpec.model_validate_json(Path(path).read_bytes())
         result = run_pipeline(self.workspace, spec, agent="gui")
@@ -216,11 +276,14 @@ def _build(root, desk: Desk) -> None:
     agents = ttk.Frame(notebook)
     sigil_tab = ttk.Frame(notebook)
     explainer_tab = ttk.Frame(notebook)
+    crawl_tab = ttk.Frame(notebook)
     notebook.add(agents, text="Agents")
     notebook.add(sigil_tab, text="Sigil")
     notebook.add(explainer_tab, text="Explainer")
+    notebook.add(crawl_tab, text="Crawl")
     _build_sigil(sigil_tab, desk)
     _build_explainer(explainer_tab, desk)
+    _build_crawl(crawl_tab, desk)
 
     bar = ttk.Frame(agents, padding=8)
     bar.pack(fill="x")
@@ -438,4 +501,87 @@ def _build_explainer(parent, desk: Desk) -> None:
             conclusions.insert("1.0", text)
 
     ttk.Button(bar, text="Explain", command=run).pack(side="left", padx=6)
+
+
+def _build_crawl(parent, desk: Desk) -> None:
+    import tkinter as tk
+    from tkinter import ttk
+
+    from arcmagickian.approve.store import format_request
+
+    bar = ttk.Frame(parent, padding=8)
+    bar.pack(fill="x")
+    ttk.Label(bar, text="url").pack(side="left")
+    url = ttk.Entry(bar)
+    url.pack(side="left", fill="x", expand=True, padx=4)
+    ttk.Label(bar, text="policy").pack(side="left")
+    policy = ttk.Entry(bar, width=24)
+    policy.pack(side="left", padx=4)
+    ttk.Label(bar, text="query").pack(side="left")
+    query = ttk.Entry(bar, width=16)
+    query.pack(side="left", padx=4)
+
+    output = tk.Text(parent, height=18, width=80, wrap="word")
+    output.pack(fill="both", expand=True, padx=8, pady=4)
+    status = tk.StringVar(value="Crawl policy is a Sigil file. Off-site or over-limit crawls ask for approval.")
+    ttk.Label(parent, textvariable=status).pack(anchor="w", padx=8)
+
+    def ask(request) -> str:
+        dialog = tk.Toplevel(parent)
+        dialog.title("Approve crawl action")
+        dialog.transient(parent.winfo_toplevel())
+        text = tk.Text(dialog, height=18, width=72, wrap="word")
+        text.pack(fill="both", expand=True, padx=8, pady=8)
+        text.insert("1.0", format_request(request))
+        text.configure(state="disabled")
+        choice = {"value": "deny"}
+
+        def decide(value: str) -> None:
+            choice["value"] = value
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog, padding=8)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Approve", command=lambda: decide("approve")).pack(side="left")
+        ttk.Button(buttons, text="Deny", command=lambda: decide("deny")).pack(side="left", padx=6)
+        dialog.grab_set()
+        parent.wait_window(dialog)
+        return choice["value"]
+
+    def show(text: str) -> None:
+        output.delete("1.0", "end")
+        output.insert("1.0", text)
+
+    def run(resume: bool) -> None:
+        try:
+            text = desk.crawl_run(
+                url.get().strip(),
+                policy=policy.get().strip(),
+                query=query.get().strip(),
+                resume=resume,
+                approve_policy="deny",
+                approver=ask,
+            )
+        except Exception as exc:
+            status.set(str(exc))
+            return
+        status.set("ok")
+        show(text)
+
+    def show_status() -> None:
+        show(desk.crawl_status())
+        status.set("ok")
+
+    def do_search() -> None:
+        needle = query.get().strip()
+        if not needle:
+            status.set("type a query")
+            return
+        show(desk.crawl_search(needle))
+        status.set("ok")
+
+    ttk.Button(bar, text="Run", command=lambda: run(False)).pack(side="left")
+    ttk.Button(bar, text="Resume", command=lambda: run(True)).pack(side="left", padx=4)
+    ttk.Button(bar, text="Status", command=show_status).pack(side="left")
+    ttk.Button(bar, text="Search", command=do_search).pack(side="left", padx=4)
 

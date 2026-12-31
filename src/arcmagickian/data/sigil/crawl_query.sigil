@@ -1,0 +1,35 @@
+; Query-focused crawl. Follow a link when the anchor, path, or title shares
+; the query, or when the page is the start URL at depth 0.
+
+(module crawl-budget (max-depth max-pages)
+  :defaults ((max-depth 2) (max-pages 16))
+  (rule depth-cap :when (> depth max-depth) :then (set skip true))
+  (rule page-cap :when (>= pages max-pages) :then (set stop true)))
+
+(module same-host ()
+  (rule host-ok :when (= url-host start-host) :then (set in-scope true))
+  (rule host-out :when (!= url-host start-host) :then (set skip true))
+  (rule host-approve :when (!= url-host start-host) :then (set need-approval true)))
+
+(module query-score ()
+  (rule title-match :when (contains title query) :then (set title-hit 1))
+  (rule anchor-match :when (contains anchor query) :then (set anchor-hit 1))
+  (rule path-match :when (contains url-path query) :then (set path-hit 1))
+  (rule score
+    :when true
+    :then (set relevance (+ overlap (+ title-hit (+ anchor-hit path-hit))))))
+
+(module follow-relevant (min-score)
+  :defaults ((min-score 1))
+  (rule start-page :when (= depth 0) :then (set follow true))
+  (rule follow-hit
+    :when (and (not skip) in-scope (not stop) (>= relevance min-score))
+    :then (set follow true))
+  (rule skip-miss
+    :when (and (> depth 0) (< relevance min-score))
+    :then (set skip true)))
+
+(use crawl-budget 2 16)
+(use same-host)
+(use query-score)
+(use follow-relevant 1)

@@ -11,16 +11,16 @@ import hashlib
 import re
 import time
 from collections.abc import Callable
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
-import httpx
 from selectolax.lexbor import LexborHTMLParser
 
 from arcmagickian.errors import SandboxError, ToolError
 from arcmagickian.models.tools import ScrapeDocument, ScrapeRequest
 from arcmagickian.textutil import normalize_space
+from arcmagickian.web.transport import HttpTransport, open_transport
 from arcmagickian.workspace import Workspace
 
 DEFAULT_USER_AGENT = "arcmagickian/0.5 (local research agent)"
@@ -28,7 +28,7 @@ _SLUG = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 class HttpClient(Protocol):
-    def get(self, url: str, headers: dict[str, str] | None = None) -> httpx.Response: ...
+    def get(self, url: str, headers: dict[str, str] | None = None) -> Any: ...
 
 
 class RateLimiter:
@@ -46,10 +46,11 @@ class RateLimiter:
         self.sleeper = sleeper or time.sleep
         self._next: dict[str, float] = {}
 
-    def wait(self, host: str) -> float:
+    def wait(self, host: str, *, interval: float | None = None) -> float:
         """Block until ``host`` may be contacted. Returns the delay actually slept."""
 
-        if self.interval <= 0:
+        gap = self.interval if interval is None else max(self.interval, float(interval))
+        if gap <= 0:
             return 0.0
         now = float(self.clock())
         earliest = self._next.get(host, now)
@@ -59,7 +60,7 @@ class RateLimiter:
             self.sleeper(delay)
             slept = delay
             now = float(self.clock())
-        self._next[host] = now + self.interval
+        self._next[host] = now + gap
         return slept
 
 
@@ -136,6 +137,8 @@ class Scraper:
         min_interval: float = 1.0,
         max_bytes: int = 1_000_000,
         client: HttpClient | None = None,
+        transport: HttpTransport | None = None,
+        proxy: str | None = None,
         clock: Callable[[], float] | None = None,
         sleeper: Callable[[float], None] | None = None,
     ) -> None:
@@ -144,16 +147,19 @@ class Scraper:
         self.max_bytes = max_bytes
         self.limiter = RateLimiter(min_interval, clock=clock, sleeper=sleeper)
         self._robots: dict[str, RobotFileParser] = {}
-        self._owns_client = client is None
-        self._client = client or httpx.Client(
-            timeout=httpx.Timeout(20.0),
-            follow_redirects=True,
-            headers={"User-Agent": user_agent},
+        self._host_delay: dict[str, float] = {}
+        self._sitemaps: dict[str, list[str]] = {}
+        self.transport, self._owns_transport = open_transport(
+            user_agent=user_agent,
+            client=client,
+            transport=transport,
+            proxy=proxy,
         )
+        self._client = client
 
     def close(self) -> None:
-        if self._owns_client:
-            closer = getattr(self._client, "close", None)
+        if self._owns_transport:
+            closer = getattr(self.transport, "close", None)
             if callable(closer):
                 closer()
 
@@ -196,12 +202,50 @@ class Scraper:
             except ToolError:
                 status, body = 599, b""
             parser = RobotFileParser()
+            maps: list[str] = []
+            delay = 0.0
             if status >= 400:
                 parser.parse([])
             else:
-                parser.parse(_decode(body, "text/plain").splitlines())
+                lines = _decode(body, "text/plain").splitlines()
+                parser.parse(lines)
+                maps = _sitemap_lines(lines)
+                delay = _crawl_delay(parser, self.user_agent, lines)
             self._robots[origin] = parser
+            self._sitemaps[origin] = maps
+            if delay > 0:
+                self._host_delay[parsed.netloc] = delay
         return bool(parser.can_fetch(self.user_agent, url))
+
+    def crawl_delay(self, url: str) -> float:
+        """Seconds robots.txt asks this host to wait, or 0 when unset."""
+
+        parsed = urlparse(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in self._robots:
+            self._robots_allow(url)
+        return float(self._host_delay.get(parsed.netloc, 0.0))
+
+    def sitemap_hints(self, url: str) -> list[str]:
+        """Sitemap URLs named in robots.txt, plus the default ``/sitemap.xml``."""
+
+        parsed = urlparse(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in self._robots:
+            self._robots_allow(url)
+        found = list(self._sitemaps.get(origin, []))
+        default = f"{origin}/sitemap.xml"
+        if default not in found:
+            found.append(default)
+        return found
+
+    def fetch_bytes(self, url: str, *, check_robots: bool = True) -> tuple[int, str, bytes, str]:
+        """GET one URL with the rate limit and size cap. Used for sitemaps."""
+
+        url = _require_http(url)
+        if check_robots:
+            self._ensure_allowed(url)
+        return self._request(url)
 
     def _request(self, url: str) -> tuple[int, str, bytes, str]:
         headers = {
@@ -209,36 +253,18 @@ class Scraper:
             "Accept": "text/html,application/xhtml+xml,text/plain,*/*;q=0.1",
         }
         parsed = urlparse(url)
-        self.limiter.wait(parsed.netloc)
+        self.limiter.wait(parsed.netloc, interval=self._host_delay.get(parsed.netloc))
         try:
-            stream = getattr(self._client, "stream", None)
-            if callable(stream):
-                with stream("GET", url, headers=headers) as response:
-                    buf = bytearray()
-                    for chunk in response.iter_bytes():
-                        if not chunk:
-                            continue
-                        room = self.max_bytes - len(buf)
-                        if room <= 0:
-                            break
-                        buf.extend(chunk[:room])
-                    return (
-                        int(response.status_code),
-                        str(response.url),
-                        bytes(buf),
-                        str(response.headers.get("content-type", "")),
-                    )
-            response = self._client.get(url, headers=headers)
-        except httpx.HTTPError as exc:
-            raise ToolError(f"fetch failed for {url}: {exc}") from exc
+            response = self.transport.get(url, headers=headers, max_bytes=self.max_bytes)
+        except ToolError:
+            raise
         except Exception as exc:
             raise ToolError(f"fetch failed for {url}: {exc}") from exc
-        content = bytes(response.content[: self.max_bytes])
         return (
             int(response.status_code),
             str(response.url),
-            content,
-            str(response.headers.get("content-type", "")),
+            bytes(response.body[: self.max_bytes]),
+            str(response.content_type),
         )
 
     def _store(
@@ -344,6 +370,69 @@ class Scraper:
         path = self._cache_file(url)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(document.model_dump_json(), encoding="utf-8")
+
+
+def _crawl_delay(parser: RobotFileParser, user_agent: str, lines: list[str]) -> float:
+    delay = None
+    reader = getattr(parser, "crawl_delay", None)
+    if callable(reader):
+        try:
+            delay = reader(user_agent)
+        except Exception:
+            delay = None
+    if delay is None:
+        delay = _crawl_delay_from_lines(lines, user_agent)
+    try:
+        value = float(delay)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, value)
+
+
+def _crawl_delay_from_lines(lines: list[str], user_agent: str) -> float | None:
+    agent = user_agent.lower()
+    current: list[str] = []
+    matched: float | None = None
+    star: float | None = None
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        if not line or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip().lower()
+        value = value.strip()
+        if key == "user-agent":
+            current = [value.lower()]
+            continue
+        if key != "crawl-delay":
+            continue
+        try:
+            number = float(value)
+        except ValueError:
+            continue
+        if any(item == "*" or item in agent for item in current):
+            if any(item != "*" for item in current):
+                matched = number
+            else:
+                star = number
+    if matched is not None:
+        return matched
+    return star
+
+
+def _sitemap_lines(lines: list[str]) -> list[str]:
+    found: list[str] = []
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        if not line or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        if key.strip().lower() != "sitemap":
+            continue
+        url = value.strip()
+        if url and url not in found:
+            found.append(url)
+    return found
 
 
 def _require_http(url: str) -> str:

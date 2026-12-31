@@ -1,0 +1,19 @@
+; Same-site crawl: one host, shallow depth, small page budget for 4 GB RAM.
+
+(module crawl-budget (max-depth max-pages)
+  :defaults ((max-depth 1) (max-pages 12))
+  (rule depth-cap :when (> depth max-depth) :then (set skip true))
+  (rule page-cap :when (>= pages max-pages) :then (set stop true)))
+
+(module same-host ()
+  (rule host-ok :when (= url-host start-host) :then (set in-scope true))
+  (rule host-out :when (!= url-host start-host) :then (set skip true)))
+
+(module follow-in-scope ()
+  (rule follow-ok
+    :when (and (not skip) in-scope (not stop))
+    :then (set follow true)))
+
+(use crawl-budget 1 12)
+(use same-host)
+(use follow-in-scope)
