@@ -1,0 +1,21 @@
+; Reactive sense-act controller. Each tick senses zero-deg and pole-deg,
+; then sets act-delta-zero and act-accept.
+
+(fact (zero-deg 1) :confidence 1 :source seed :agent user)
+(fact (pole-deg 4) :confidence 1 :source seed :agent user)
+(fact (rank 2) :confidence 1 :source seed :agent user)
+
+(module degree-controller (z-deg p-deg step-size) :defaults ((step-size 1))
+  (rule compute-gap :when true :then (set gap (- p-deg z-deg)))
+  (rule too-low :when (> gap 0) :then (set act-delta-zero step-size))
+  (rule too-high :when (< gap 0) :then (set act-delta-zero (- 0 step-size)))
+  (rule exact-balance :when (= gap 0) :then (set act-delta-zero 0))
+  (rule accept-state :when (and (= gap 0) (>= rank 1)) :then (set act-accept true)))
+
+(use degree-controller zero-deg pole-deg :step-size 1)
+
+(agent balancer
+  :sense (step rank zero-deg pole-deg)
+  :act (act-delta-zero act-accept)
+  :max-steps 10
+  :stop-when (eq act-accept true))

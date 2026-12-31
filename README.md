@@ -48,7 +48,7 @@ flowchart TD
   coord --> extract[Extractor]
 ```
 
-The CLI, Pydantic models, jail, tools, backend switch, Reticulum hub, four specialists, JSONL training, and a NumPy MiniLM encoder are in place. Specialists keep working when no neural weights are installed: they fall back to the count models and the rules below.
+The CLI, Pydantic models, jail, tools, backend switch, Reticulum hub, specialists, JSONL training, and a NumPy MiniLM encoder are in place. Specialists keep working when no neural weights are installed: they fall back to the count models and the rules below.
 
 | Piece | Role |
 | --- | --- |
@@ -209,9 +209,9 @@ Agent config:
 }
 ```
 
-Roles: `coordinator`, `research`, `code_review`, `sorter`, `extractor`.
+Roles: `coordinator`, `research`, `code_review`, `sorter`, `extractor`, `explainer`.
 
-Task kinds: `research`, `code_review`, `sort`, `extract`. The coordinator map lives in `arcmagickian.models.ROLE_FOR_KIND`.
+Task kinds: `research`, `code_review`, `sort`, `extract`, `explain_model`. The coordinator map lives in `arcmagickian.models.ROLE_FOR_KIND`.
 
 Wire messages are `WireMessage` JSON. `load_wire` rejects unknown fields, the wrong body for the message kind, and payloads over 256 KB.
 
@@ -223,6 +223,7 @@ Wire messages are `WireMessage` JSON. `load_wire` rejects unknown fields, the wr
 | `code_review` | `code_review` | Parses Python with `ast` and suggests changes: nested loops, `+=` in a loop, `range(len(...))`, bare `except`, swallowed exceptions, unused imports, functions of 40 lines or more. It does not write the file. |
 | `sorter` | `sort` | Labels files `code`, `document`, `data`, `image`, `archive`, or `other` from the extension and a keyword sample. Writes `sort_report.json`. Moves files under `sorted/<category>/` only when the task has `apply` set. Eight or more files are classified on two processes. |
 | `extractor` | `extract` | Pulls emails, URLs, dates, money amounts, and markdown headings with regular expressions. |
+| `explainer` | `explain_model` | Reads `config.json` and a safetensors header, then returns a Sigil trace of architecture, memory, and hardware fit. Guesses stay marked as guesses. |
 
 The coordinator (`run node`) forwards a task to a connected agent of the matching role. If none is connected, it runs the task itself.
 
@@ -415,7 +416,7 @@ The sorter and the sentence ranker use a saved checkpoint when one is installed.
 
 ## Sigil
 
-Sigil is a plain-text language for symbols, correspondences, facts, rules, wills, and rituals. Files use S-expressions, `;` comments, `:keywords`, `?variables`, and `->` between ritual steps. A syntax error names the line and column.
+Sigil is a plain-text language for symbols, correspondences, facts, rules, wills, rituals, modules, and agents. Files use S-expressions, `;` comments, `:keywords`, `?variables`, and `->` between ritual steps. A syntax error names the line and column. Existing documents keep working.
 
 Approved knowledge lives in `.arcmagickian/sigil/core.sigil`. Each agent writes facts to `.arcmagickian/sigil/agents/<name>.sigil`. A new shared symbol, rule, correspondence, will, or ritual is stored as a `propose` form in `proposals.sigil` until you approve it. Agents do not rewrite Python, and they do not silently edit `core.sigil`.
 
@@ -439,9 +440,78 @@ arcmagickian sigil history --workspace .\ws
 arcmagickian sigil rollback --workspace .\ws --to 20261224T120000Z
 ```
 
-`run-will` and `run-ritual` print a step-by-step trace. `--dry-run` describes the specialist calls and does not run them. The window has a Sigil tab for editing a layer, checking syntax as you type, viewing history and diffs, rolling back, running a will or ritual, and approving or rejecting a proposal.
+`run-will` and `run-ritual` print a step-by-step trace. `--dry-run` describes the specialist calls and does not run them. The window has a Sigil tab for editing a layer, checking syntax as you type, viewing history and diffs, rolling back, running a will or ritual, and approving or rejecting a proposal. The Explainer tab shows model conclusions and the reasoning chain.
 
-Research, code review, sorting, and extraction each append facts after a successful task. Code review still leaves the Python file unchanged. A mesh message may carry a validated `sigil` field. Received facts go to the sender's agent layer. Received shared forms become proposals.
+Research, code review, sorting, extraction, and model explanation each append facts after a successful task. Code review still leaves the Python file unchanged. A mesh message may carry a validated `sigil` field. Received facts go to the sender's agent layer. Received shared forms become proposals.
+
+### OpenSCAD-style modules
+
+Modules take positional arguments, keyword arguments, and defaults. `use` instantiates a module. `:as` prefixes local facts so two copies never collide. Rules may use numeric expressions and the built-ins `abs`, `floor`, `ceil`, `sqrt`, `min`, `max`, `gcd`, and `round`. `goal` asks the backward chainer for one conclusion. `agent` runs a sense-think-act loop.
+
+```sigil
+(fact (n 28) :confidence 1 :source seed :agent user)
+(fact (m 9) :confidence 1 :source seed :agent user)
+(module divisibility (x d) :defaults ((d 2))
+  (rule divides :when (and (!= d 0) (= (% x d) 0)) :then (set yes true)))
+(module number-profile (x partner)
+  (use divisibility x :d 2 :as div2)
+  (use divisibility x :d 7 :as div7)
+  (rule summary-flag :when (and div2.yes div7.yes) :then (set even-multiples true)))
+(use number-profile n m)
+(goal even-multiples)
+```
+
+The packaged examples live in `src/arcmagickian/data/sigil/number_profile.sigil` and `reactive_balance.sigil`.
+
+```bat
+arcmagickian sigil check --file src\arcmagickian\data\sigil\number_profile.sigil
+arcmagickian sigil format --file src\arcmagickian\data\sigil\number_profile.sigil
+```
+
+Copy the example into a workspace core layer, then:
+
+```bat
+arcmagickian sigil infer --workspace .\ws
+arcmagickian sigil prove --workspace .\ws --goal special-even-triangular
+arcmagickian sigil run-agent --workspace .\ws --name balancer
+```
+
+### Explain a model
+
+The explainer does not run the model. It reads `config.json` and the safetensors header (8-byte length plus JSON of names, shapes, and dtypes). A remote Hugging Face repo is fetched with HTTP range requests, `robots.txt`, a host interval, a size cap, and a workspace cache. Sharded weights are followed through `model.safetensors.index.json`. `--deep` streams local tensors for norms, sparsity, outliers, and int8 risk tied to `nn/quantize.py`.
+
+```bat
+arcmagickian sigil explain-model --workspace .\ws --path models\tiny
+arcmagickian sigil explain-model --workspace .\ws --repo sentence-transformers/all-MiniLM-L6-v2 --json
+arcmagickian sigil explain-model --workspace .\ws --installed minilm-l6-v2 --deep
+```
+
+Worked local example, after a folder `models/tiny` holds `config.json` and `model.safetensors`:
+
+```text
+FACTS
+  model-type: bert
+  hidden-size: 32
+  num-heads: 4
+CONCLUSIONS
+  family: encoder
+  attention: mha
+  param-count: ...
+  fits-n4020: true
+HYPOTHESES (guesses, not facts)
+  none
+useful: true
+```
+
+When a required field is missing, the hypothesis loop proposes candidates, scores them against tensor evidence and consistency rules, and keeps a guess only at confidence 0.45 or higher. A guess stays labelled `status: guess` with evidence for and against. The loop stops when family, parameter count, hidden size, and N4020 fit are each a fact or a guess of confidence at least 0.55, when no new candidate appears, or after 6 iterations.
+
+Start an explainer on the mesh with `--role explainer`. A task whose text is a repo id, or whose path is a workspace folder, returns the same report.
+
+```bat
+arcmagickian run agent --workspace .\explain --name explain1 --role explainer --hub 127.0.0.1:4242
+arcmagickian run send --workspace .\client --name client --hub 127.0.0.1:4242 --to explain1 --task-kind explain_model --text sentence-transformers/all-MiniLM-L6-v2
+```
+
 
 ## Tests and CI
 

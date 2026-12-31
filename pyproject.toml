@@ -45,7 +45,7 @@ version = { attr = "arcmagickian.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-arcmagickian = ["data/seeds/*.json", "data/corpus/*.jsonl"]
+arcmagickian = ["data/seeds/*.json", "data/corpus/*.jsonl", "data/sigil/*.sigil"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

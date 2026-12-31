@@ -1,0 +1,6 @@
+{
+  "architectures": ["BertModel"],
+  "model_type": "bert",
+  "num_hidden_layers": 2,
+  "vocab_size": 100
+}

@@ -19,7 +19,20 @@ from arcmagickian.sigil.ast import (
 from arcmagickian.sigil.errors import SigilError
 from arcmagickian.sigil.parser import parse
 
-CORE_FORMS = ("sigil", "correspond", "fact", "rule", "will", "ritual", "propose")
+CORE_FORMS = (
+    "sigil",
+    "correspond",
+    "fact",
+    "rule",
+    "will",
+    "ritual",
+    "propose",
+    "module",
+    "use",
+    "goal",
+    "agent",
+    "hypothesis",
+)
 _LANG = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})?$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
 
@@ -31,6 +44,11 @@ _ALLOWED = {
     "will": {":seek", ":done-when", ":agent", ":reason"},
     "ritual": set(),
     "propose": {":evidence", ":by", ":reason", ":id"},
+    "module": {":defaults"},
+    "use": None,
+    "goal": set(),
+    "agent": {":sense", ":act", ":max-steps", ":stop-when"},
+    "hypothesis": {":claim", ":confidence", ":for", ":against", ":status"},
 }
 
 
@@ -62,6 +80,11 @@ def validate_form(form: SigilNode, *, allow_propose: bool = True) -> None:
         "will": _check_will,
         "ritual": _check_ritual,
         "propose": _check_propose,
+        "module": _check_module,
+        "use": _check_use,
+        "goal": _check_goal,
+        "agent": _check_agent,
+        "hypothesis": _check_hypothesis,
     }[head.name]
     checker(form)
 
@@ -205,6 +228,132 @@ def _check_propose(form: ListNode) -> None:
         ident = _atom_text(keywords[":id"])
         if ident is None or not _ID.match(ident):
             raise _error(keywords[":id"], ":id must be a short name")
+
+
+def _check_module(form: ListNode) -> None:
+    items = form.items[1:]
+    if len(items) < 2 or not isinstance(items[0], SymbolNode):
+        raise _error(form, "module needs a name and a parameter list")
+    if not isinstance(items[1], ListNode):
+        raise _error(items[1], "module parameters must be a list")
+    seen: set[str] = set()
+    defaults_from_params = 0
+    for item in items[1].items:
+        if isinstance(item, SymbolNode):
+            name = item.name
+        elif (
+            isinstance(item, ListNode)
+            and len(item.items) == 2
+            and isinstance(item.items[0], SymbolNode)
+        ):
+            name = item.items[0].name
+            defaults_from_params += 1
+            _reject_arrow(item.items[1])
+        else:
+            raise _error(item, "module parameters must be names or (name default) pairs")
+        if name in seen:
+            raise _error(item, f"duplicate module parameter {name}")
+        seen.add(name)
+    body = 0
+    index = 2
+    saw_defaults = False
+    while index < len(items):
+        item = items[index]
+        if isinstance(item, KeywordNode):
+            if item.name != "defaults":
+                raise _error(item, f"module does not take :{item.name}")
+            if saw_defaults:
+                raise _error(item, "duplicate keyword :defaults")
+            if index + 1 >= len(items):
+                raise _error(item, "keyword :defaults needs a value")
+            _check_defaults(items[index + 1], seen)
+            saw_defaults = True
+            index += 2
+            continue
+        if not isinstance(item, ListNode) or not item.items or not isinstance(item.items[0], SymbolNode):
+            raise _error(item, "module body forms must be rule or use lists")
+        if item.items[0].name not in {"rule", "use"}:
+            raise _error(item, "a module may only contain rule and use forms")
+        validate_form(item)
+        body += 1
+        index += 1
+    if body == 0:
+        raise _error(form, "module needs at least one rule or use")
+    if defaults_from_params and saw_defaults:
+        raise _error(form, "module defaults belong either in the parameter list or in :defaults")
+
+
+def _check_defaults(node: SigilNode, params: set[str]) -> None:
+    if not isinstance(node, ListNode):
+        raise _error(node, ":defaults must be a list of (name value) pairs")
+    for item in node.items:
+        if not isinstance(item, ListNode) or len(item.items) != 2 or not isinstance(item.items[0], SymbolNode):
+            raise _error(item, ":defaults entries must be (name value)")
+        if item.items[0].name not in params:
+            raise _error(item, f":defaults names unknown parameter {item.items[0].name}")
+
+
+def _check_use(form: ListNode) -> None:
+    positional, keywords = keyword_map(form)
+    if not positional or not isinstance(positional[0], SymbolNode):
+        raise _error(form, "use needs a module name")
+    if ":as" in keywords and not isinstance(keywords[":as"], (SymbolNode, VariableNode)):
+        raise _error(keywords[":as"], ":as must be a symbol")
+    for item in positional[1:]:
+        _reject_arrow(item)
+    for key, value in keywords.items():
+        if key == ":as":
+            continue
+        _reject_arrow(value)
+
+
+def _check_goal(form: ListNode) -> None:
+    positional, keywords = keyword_map(form)
+    _reject_unknown(form, keywords, "goal")
+    if len(positional) != 1:
+        raise _error(form, "goal needs one fact name or pattern")
+    _reject_arrow(positional[0])
+    if not isinstance(positional[0], (SymbolNode, ListNode, VariableNode)):
+        raise _error(positional[0], "goal must be a symbol or a pattern")
+
+
+def _check_agent(form: ListNode) -> None:
+    positional, keywords = keyword_map(form)
+    _reject_unknown(form, keywords, "agent")
+    if len(positional) != 1 or not isinstance(positional[0], SymbolNode):
+        raise _error(form, "agent needs one symbol name")
+    if ":sense" not in keywords or ":act" not in keywords:
+        raise _error(form, "agent needs :sense and :act")
+    for key in (":sense", ":act"):
+        if not isinstance(keywords[key], ListNode):
+            raise _error(keywords[key], f"{key} must be a list of fact names")
+        for item in keywords[key].items:
+            if not isinstance(item, SymbolNode):
+                raise _error(item, f"{key} names must be symbols")
+    if ":max-steps" in keywords:
+        steps = keywords[":max-steps"]
+        if not isinstance(steps, NumberNode) or int(steps.value) != steps.value or steps.value < 1 or steps.value > 64:
+            raise _error(steps, ":max-steps must be an integer from 1 to 64")
+    if ":stop-when" in keywords:
+        _reject_arrow(keywords[":stop-when"])
+
+
+def _check_hypothesis(form: ListNode) -> None:
+    positional, keywords = keyword_map(form)
+    _reject_unknown(form, keywords, "hypothesis")
+    if len(positional) != 1 or not isinstance(positional[0], SymbolNode):
+        raise _error(form, "hypothesis needs one symbol name")
+    if ":claim" not in keywords or ":confidence" not in keywords or ":status" not in keywords:
+        raise _error(form, "hypothesis needs :claim, :confidence, and :status")
+    _reject_arrow(keywords[":claim"])
+    _require_confidence(keywords[":confidence"])
+    status = keywords[":status"]
+    text = status.name if isinstance(status, SymbolNode) else getattr(status, "value", None)
+    if text != "guess":
+        raise _error(status, "hypothesis :status must be guess")
+    for key in (":for", ":against"):
+        if key in keywords and not isinstance(keywords[key], ListNode):
+            raise _error(keywords[key], f"{key} must be a list")
 
 
 def _reject_unknown(form: ListNode, keywords: dict[str, SigilNode], name: str) -> None:
